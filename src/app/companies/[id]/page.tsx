@@ -11,7 +11,7 @@ import { countryName } from "@/lib/countries";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { Badge, Card, CardBody, CardHeader, PageHeader, buttonClass } from "@/components/shared/ui";
 import { ConfirmSubmit } from "@/components/shared/confirm-submit";
-import { CONTACT_KIND_LABEL, ContactStatusBadge, OpportunityBadge } from "@/components/companies/badges";
+import { CONTACT_KIND_LABEL, ContactStatusBadge, IntegrationBadge, OpportunityBadge } from "@/components/companies/badges";
 import { CompanyEditForm, ContactChecks, ContactForm, ResearchPanel } from "@/components/companies/company-forms";
 import { EligibilityBadge, MatchBadge, VerificationBadge } from "@/components/jobs/status-badges";
 import {
@@ -20,6 +20,11 @@ import {
 } from "../actions";
 
 export const metadata = { title: "Company" };
+
+const CONTACT_GROUPS = [
+  { title: "Verified", hint: "found on the employer's own website", statuses: ["verified_official_site", "official_contact_form"] },
+  { title: "Publicly listed", hint: "found on a public page or added by you; not confirmed on the employer's site", statuses: ["public_professional", "public_linkedin", "unverified", "none_found"] },
+];
 
 function Source({ src }: { src?: string }) {
   if (!src) return null;
@@ -65,6 +70,7 @@ export default async function CompanyPage({ params }: PageProps<"/companies/[id]
         actions={<>
           {c.website && <a href={c.website} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary")}><Globe size={14} />Website</a>}
           {c.careersUrl && <a href={c.careersUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary")}>Careers page<ExternalLink size={12} /></a>}
+          {c.jobSearchUrl && c.jobSearchUrl !== c.careersUrl && <a href={c.jobSearchUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary")}>Job search<ExternalLink size={12} /></a>}
           {c.linkedinUrl && <a href={c.linkedinUrl} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary")}><Linkedin size={14} />LinkedIn</a>}
           {flag("isShortlisted", c.isShortlisted, ["Shortlist", "Shortlisted"], <Star size={14} fill={c.isShortlisted ? "currentColor" : "none"} />)}
           {flag("isOutreachTarget", c.isOutreachTarget, ["Mark for direct outreach", "Outreach target"], <Send size={14} />)}
@@ -112,11 +118,17 @@ export default async function CompanyPage({ params }: PageProps<"/companies/[id]
             <div id="contacts" className="scroll-mt-20" />
             <CardHeader title="Recruitment contacts" description="Only legitimate, publicly listed channels. Every entry shows where it came from and when it was checked." />
             <CardBody className="space-y-4">
-              {contacts.length === 0 ? (
+              {contacts.length === 0 && (
                 <p className="text-sm text-muted">{c.contactsCheckedAt ? `No public contact identified (checked ${formatDate(c.contactsCheckedAt)}). Use the careers page or LinkedIn links below.` : "Not checked yet — run “Research this employer”."}</p>
-              ) : (
-                <ul className="divide-y divide-border rounded-md border border-border">
-                  {contacts.map((k) => (
+              )}
+              {CONTACT_GROUPS.map((g) => {
+                const items = contacts.filter((k) => g.statuses.includes(k.verificationStatus));
+                if (!items.length) return null;
+                return (
+                  <div key={g.title}>
+                    <p className="mb-1 text-[13px] font-medium">{g.title} <span className="font-normal text-muted">· {g.hint}</span></p>
+                    <ul className="divide-y divide-border rounded-md border border-border">
+                      {items.map((k) => (
                     <li key={k.id} className="space-y-1.5 px-3 py-2.5 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
                         {k.email ? <Mail size={14} className="text-muted" /> : k.phone ? <Phone size={14} className="text-muted" /> : k.linkedinUrl ? <Linkedin size={14} className="text-muted" /> : <Globe size={14} className="text-muted" />}
@@ -141,13 +153,25 @@ export default async function CompanyPage({ params }: PageProps<"/companies/[id]
                         </details>
                       )}
                     </li>
-                  ))}
-                </ul>
-              )}
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+              {(c.contactsCheckedAt || contacts.length > 0) && (() => {
+                const missing = [
+                  !contacts.some((k) => k.kind === "recruitment_email") && "recruitment email address",
+                  !contacts.some((k) => k.kind === "contact_form") && "official contact form",
+                  !contacts.some((k) => k.kind === "person") && "named recruiter or hiring manager",
+                ].filter(Boolean) as string[];
+                return missing.length ? (
+                  <p className="text-[13px] text-muted"><span className="font-medium text-text">Unavailable:</span> no {missing.join(", no ")} published on the pages checked. Addresses are never guessed.</p>
+                ) : null;
+              })()}
               <div>
                 <p className="mb-1.5 text-[13px] font-medium">Find people on LinkedIn yourself</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {linkedinSearchLinks(c.name).map((l) => <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border border-border-strong px-2 py-1 text-[13px] hover:bg-surface-2">{l.label}<ExternalLink size={11} className="text-muted" /></a>)}
+                  {linkedinSearchLinks(c.name, c.linkedinUrl).map((l) => <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md border border-border-strong px-2 py-1 text-[13px] hover:bg-surface-2">{l.label}<ExternalLink size={11} className="text-muted" /></a>)}
                 </div>
                 <p className="mt-1 text-xs text-muted">Opens LinkedIn in your browser. This app never reads LinkedIn — add people you find below with their public profile link.</p>
               </div>
@@ -205,6 +229,7 @@ export default async function CompanyPage({ params }: PageProps<"/companies/[id]
                 <Fact label="Countries of operation" value={c.countries?.length ? c.countries.map(countryName).join(", ") : null} src={prov.countries} />
                 <Fact label="Size" value={c.sizeText} src={prov.sizeText} />
                 <Fact label="Founded" value={c.foundedYear} src={prov.foundedYear} />
+                <Fact label="How vacancies are found" value={<span className="inline-flex flex-wrap items-center gap-1.5"><IntegrationBadge method={c.integrationMethod} platform={c.recruitmentPlatform} />{c.recruitmentPlatform && <span className="text-[13px]">{c.recruitmentPlatform}</span>}</span>} src={prov.recruitmentPlatform} />
                 <Fact label="Graduate and entry-level programmes" value={c.programmes?.length ? c.programmes.join("; ") : null} src={prov.programmes} />
                 <Fact label="Wikidata" value={c.wikidataId ? <a className="text-accent hover:underline" href={`https://www.wikidata.org/wiki/${c.wikidataId}`} target="_blank" rel="noopener noreferrer">{c.wikidataId}</a> : null} />
               </dl>

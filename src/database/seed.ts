@@ -3,6 +3,7 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
 import { eq } from "drizzle-orm";
 import { IMPLEMENTED_CONNECTORS, SOURCE_CATALOG, STARTER_BOARDS } from "./sources-catalog";
+import { MAJOR_EMPLOYERS } from "./employers-catalog";
 import { normalizeCompany } from "@/modules/job-discovery/text";
 import {
   initialStatedProfile,
@@ -62,6 +63,41 @@ export function seedDatabase(db: BetterSQLite3Database<typeof schema>): void {
       // Seed once only, so boards you remove stay removed.
       tx.insert(schema.userSetting).values({ key: "starterBoardsSeeded", value: true }).run();
     }
+
+    const employersSeeded = tx.select().from(schema.userSetting).where(eq(schema.userSetting.key, "majorEmployersSeeded")).get();
+    if (!employersSeeded) {
+      for (const e of MAJOR_EMPLOYERS) {
+        const normalizedName = normalizeCompany(e.name);
+        const integrationMethod = e.board ? "ats_api" : "careers_page";
+        tx.insert(schema.company).values({
+          name: e.name, normalizedName, website: e.website, careersUrl: e.careersUrl, jobSearchUrl: e.jobSearchUrl,
+          industry: e.industry, recruitmentPlatform: e.platform, integrationMethod, notes: e.note ?? null,
+          provenance: { careersUrl: e.careersUrl, jobSearchUrl: e.jobSearchUrl, recruitmentPlatform: e.jobSearchUrl },
+        }).onConflictDoNothing({ target: schema.company.normalizedName }).run();
+        const c = tx.select().from(schema.company).where(eq(schema.company.normalizedName, normalizedName)).get()!;
+        // An employer you already had: fill only the fields that are empty; never overwrite yours.
+        const fill: Partial<typeof schema.company.$inferInsert> = {};
+        if (!c.website) fill.website = e.website;
+        if (!c.careersUrl) fill.careersUrl = e.careersUrl;
+        if (!c.jobSearchUrl) fill.jobSearchUrl = e.jobSearchUrl;
+        if (!c.industry) fill.industry = e.industry;
+        if (!c.recruitmentPlatform) fill.recruitmentPlatform = e.platform;
+        if (!c.integrationMethod) fill.integrationMethod = integrationMethod;
+        if (Object.keys(fill).length) {
+          fill.provenance = { ...(c.provenance ?? {}), ...Object.fromEntries(Object.keys(fill).filter((k) => k !== "industry").map((k) => [k, e.jobSearchUrl])) };
+          tx.update(schema.company).set(fill).where(eq(schema.company.id, c.id)).run();
+        }
+        if (e.board) {
+          const url = { greenhouse: `https://job-boards.greenhouse.io/${e.board.token}`, lever: `https://jobs.lever.co/${e.board.token}`, ashby: `https://jobs.ashbyhq.com/${e.board.token}`, smartrecruiters: `https://jobs.smartrecruiters.com/${e.board.token}` }[e.board.provider];
+          tx.insert(schema.companyCareerPage).values({ companyId: c.id, atsProvider: e.board.provider, atsBoardToken: e.board.token, url }).onConflictDoNothing().run();
+        }
+      }
+      // Seed once only, so employers or boards you remove stay removed.
+      tx.insert(schema.userSetting).values({ key: "majorEmployersSeeded", value: true }).run();
+    }
+
+    // Employers with a job-system board are searched automatically; record that where it is not set yet.
+    tx.run(sql`UPDATE company SET integration_method = 'ats_api' WHERE integration_method IS NULL AND id IN (SELECT company_id FROM company_career_page WHERE ats_provider IS NOT NULL)`);
 
     const hasProfile = tx.select({ n: sql<number>`count(*)` }).from(schema.candidateProfile).get();
     if (!hasProfile?.n) {

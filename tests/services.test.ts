@@ -49,6 +49,34 @@ describe("seed", () => {
   });
 });
 
+describe("employer catalogue seed", () => {
+  it("seeds verified employers once, fills only empty fields and keeps your removals", async () => {
+    const { getDb } = await import("@/database/client");
+    const { company, companyCareerPage } = await import("@/database/schema");
+    const { seedDatabase } = await import("@/database/seed");
+    const { MAJOR_EMPLOYERS } = await import("@/database/employers-catalog");
+    const { eq } = await import("drizzle-orm");
+    const db = getDb();
+    const all = db.select().from(company).all();
+    for (const e of MAJOR_EMPLOYERS) {
+      const c = all.find((x) => x.name === e.name);
+      expect(c, e.name).toBeTruthy();
+      expect(c!.integrationMethod).toBe(e.board ? "ats_api" : "careers_page");
+      expect(c!.jobSearchUrl).toMatch(/^https:\/\//);
+    }
+    const boards = db.select().from(companyCareerPage).all();
+    for (const e of MAJOR_EMPLOYERS.filter((x) => x.board)) expect(boards.some((b) => b.atsBoardToken === e.board!.token)).toBe(true);
+    // Your edits and removals survive a re-seed.
+    const mck = all.find((x) => x.name === "McKinsey & Company")!;
+    db.update(company).set({ careersUrl: "https://example.org/mine" }).where(eq(company.id, mck.id)).run();
+    const kearney = all.find((x) => x.name === "Kearney")!;
+    db.delete(company).where(eq(company.id, kearney.id)).run();
+    seedDatabase(db);
+    expect(db.select().from(company).where(eq(company.id, mck.id)).get()!.careersUrl).toBe("https://example.org/mine");
+    expect(db.select().from(company).all().some((x) => x.name === "Kearney")).toBe(false);
+  });
+});
+
 describe("resumes and profile", () => {
   it("uploads, extracts, merges, saves, sets primary and deletes", async () => {
     const { resume } = await svc.resume.uploadResume({ filename: "cv.txt", buf: Buffer.from(SAMPLE_RESUME), kind: "consulting" });

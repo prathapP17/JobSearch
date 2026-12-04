@@ -95,17 +95,17 @@ describe("fact cleaning", () => {
     const out = cleanDegrees([
       e("Bachelor of Electrical and Electronics Engineering", "", "user_stated"),
       e("Master of Business Administration (MBA)", "RMIT University · Melbourne", "resume"),
-      e("Bachelor of Engineering", "Sri Krishna College of Engineering and Technology · Coimbatore", "resume"),
+      e("Bachelor of Engineering", "Engineering College · India", "resume"),
     ]);
-    expect(out.map((d) => d.label)).toEqual(["Master of Business Administration (MBA) from RMIT University", "Bachelor of Engineering from Sri Krishna College of Engineering and Technology"]);
+    expect(out.map((d) => d.label)).toEqual(["Master of Business Administration (MBA) from RMIT University", "Bachelor of Engineering from Engineering College"]);
   });
   it("describes self-employment naturally and keeps product names capitalised", async () => {
     const { lowerFirst } = await import("@/modules/outreach/generate");
     expect(lowerFirst("Stakeholder management")).toBe("stakeholder management");
     expect(lowerFirst("Power BI")).toBe("Power BI");
     expect(lowerFirst("Microsoft Excel")).toBe("Microsoft Excel");
-    const m = generateMessage(base({ candidate: { ...base().candidate, currentRole: { title: "Freelance Analytics Consultant", company: "Self-employed", source: "x" } } }));
-    expect(m.body).toContain("worked as Freelance Analytics Consultant (self-employed)");
+    const m = generateMessage(base({ candidate: { ...base().candidate, currentRole: { title: "Freelance Data Analyst", company: "Self-employed", source: "x" } } }));
+    expect(m.body).toContain("worked as Freelance Data Analyst (self-employed)");
   });
 });
 

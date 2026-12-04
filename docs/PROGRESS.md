@@ -1,5 +1,134 @@
 # Progress report
 
+## Phase 8: Job search accuracy, employer coverage and matching (complete, 4 December 2026)
+
+Status labels: **Tested** = implemented and tested · **Not live-tested** = implemented but not tested against the real service · **Link-out** = link-out only · **Not implemented** · **Blocked externally**.
+
+### 1. What was implemented
+
+**Candidate profile accuracy**
+
+| Item | Status |
+|---|---|
+| Experience broken down by type of work (full-time, freelance, part-time, internship, volunteer), set by you or inferred from the title and labelled as inferred | Tested |
+| Roles that mostly overlap full-time study are counted as "during study", not as professional experience, unless you mark them full-time | Tested |
+| Overlapping roles merged, never double-counted; year-only dates lower the confidence | Tested |
+| Your confirmed total always wins and is never changed automatically; a warning shows when the estimate differs | Tested (your confirmed value, 0 years, is untouched) |
+| My Profile shows the estimate, its confidence, the figure used for matching and its source, and a per-role list | Tested (browser) |
+
+On your real profile, the old calculation gave 4.1 years. The new one gives 0 professional years plus 4.1 years during study, with low confidence because the dates give only the year.
+
+**Matching intelligence** (`src/modules/job-intelligence`)
+
+| Item | Status |
+|---|---|
+| Role-family classification (consulting, transformation, strategy, business analysis, project, operations, sales / BD, marketing, HR, sustainability, finance, data analysis, engineering-technical, and unrelated families such as software, ML, healthcare, legal, design) | Tested |
+| Unrelated professions are always Poor Match; post-MBA roles are capped at Stretch when you are short of the years they expect | Tested |
+| A role can't be Excellent when you have fewer than its stated years | Tested |
+| Entry-level and graduate wording sets entry seniority (when there are no people-management duties) | Tested |
+| "X or Y" requirement lines count as one alternative group | Tested |
+| Transferable skills (for example Power BI towards Tableau) earn 40% credit, are shown separately and never count as skills you have | Tested |
+| Education relevance with no stated requirement: MBA for business roles; engineering degree for technical, business-facing roles (only when the listing says enough) | Tested |
+| Multi-skill reading of fragmented resume skill strings ("Data & Analytics Microsoft Power BI") without changing your profile | Tested |
+| Role type and transferable skills shown in Match analysis | Tested (browser) |
+| "Explain in plain English": a deterministic summary of the breakdown | Tested (browser) |
+| Optional rewording of that summary by local Ollama, rejected if it adds any number, name, link or email | Not live-tested (Ollama not installed; tested with a simulated model) |
+| Stored matches recalculate automatically once when the scoring rules change | Tested (browser: 204 matches recalculated) |
+
+**Measured improvement:** an evaluation set of 24 hand-assessed vacancies (`tests/fixtures/match-eval.ts`, four tiers from good to poor) runs in every `npm test`.
+
+| | Before | After |
+|---|---|---|
+| Vacancies in an acceptable class | 83% | **100%** |
+| Pairs ordered correctly by tier | 88% | **90%** |
+
+The test fails if accuracy drops below 95% or ordering below 88%.
+
+**Recommended defaults** (defined once in `src/modules/candidate/defaults.ts`)
+
+| Item | Status |
+|---|---|
+| "Apply recommended defaults" on Job Preferences sets: worldwide; English listings; consulting / transformation first, plus strategy, business analysis, project, HR and sustainability; graduate to analyst levels; 30 days. It fills the form only; your titles, keywords, countries, cities and sources are kept, and nothing is saved until you press Save | Tested (browser) |
+| Listing-language filter: listings in other languages are dropped only when the language is clear; unclear ones are always kept | Tested. On your 204 stored jobs: 195 English, 6 German, 2 Dutch, 1 unclear; all 8 non-English ones checked by hand |
+| Jobs needing sponsorship stay discoverable; eligibility is shown, never used to drop a listing | Tested |
+
+**Employer coverage** (`src/database/employers-catalog.ts`, checked 4 December 2026)
+
+| Employer | How vacancies are found | Status |
+|---|---|---|
+| Roland Berger | SmartRecruiters public API (208 postings) | Tested (live) |
+| PA Consulting | SmartRecruiters public API (189) | Tested (live) |
+| Baringa | Greenhouse public API (100) | Tested (live) |
+| Elixirr Consulting | Greenhouse public API (18) | Tested (live) |
+| Thoughtworks | Ashby public API (38) | Tested (live) |
+| Bosch Group | SmartRecruiters public API (5,110; already a starter board) | Tested (live) |
+| McKinsey, BCG (Phenom), Bain, Deloitte, EY (Yello for campus), PwC, KPMG, Accenture (Workday), Kearney (Yello), Oliver Wyman (Marsh McLennan site), Capgemini, IBM, Hitachi, Siemens, Schneider Electric | Official careers and job-search pages, verified to load; open them and use Import a job | Link-out |
+| Automatic search of Workday, Phenom, Yello or the firms' own sites | No published public job API | Blocked externally |
+
+Rejected during checking:
+- A Lever board named "oliverwyman" lists unrelated jobs (Account Executive and Software Engineer in San Francisco).
+- Boards named "proxima" and "kepler" belong to other companies.
+
+No board identifier was guessed into the catalogue. The live test `tests/live/connectors.live.ts` checks that every catalogue board still returns postings under the employer's own name.
+
+**Employer management and recruitment intelligence**
+
+| Item | Status |
+|---|---|
+| Explore Companies: priority (top / high / normal), on / off, "vacancies via" (searched automatically or careers page), job-search link, and filters for both | Tested (browser) |
+| Higher-priority employers' boards are searched first; switched-off employers are left out of searches and hidden opportunities | Tested |
+| Seed runs once, fills only empty fields, never overwrites your edits, and doesn't bring back employers you removed | Tested |
+| Research follows graduate, student, campus and MBA pages, and recognises MBA programmes ("MBA internship", "post-MBA associate") | Tested (live: Roland Berger, MBA internship found) |
+| LinkedIn search links: campus recruiters, graduate recruitment, consulting recruiters, heads of transformation and heads of strategy, plus the company people page when the LinkedIn page is known | Link-out (the app never reads LinkedIn) |
+| Contacts grouped as Verified (employer's own site), Publicly listed, and Unavailable (what wasn't published) | Tested (browser) |
+| Hidden opportunities ranked by your priority, then realistic entry (programmes, consulting), then international reach, with the reasons shown; engineering employers now count as relevant | Tested |
+
+### 2. What is fully functional
+
+Everything marked "Tested" above, plus all earlier features. Existing data was preserved: migration `0005` only adds columns, and a backup is taken first.
+
+### 3. What remains incomplete
+
+- **Ollama explanations and rewording:** not tested with a real model.
+- **"Company recruiting" (type B):** uses the board's total open postings, not a count of related openings.
+- **Resume parser:** still produces fragmented skill strings. Matching works around this, but the parser itself was not changed.
+- **Recommended defaults:** not applied to your saved search profile. That is your choice: Job Preferences → Apply recommended defaults → Save.
+- **Ordering:** 90% pairwise. The HR analyst vacancy still scores above some tier-1 roles in the evaluation set.
+
+### 4. External limitations
+
+- Workday, Phenom, Yello, SuccessFactors and the firms' own careers sites publish no public job API, so the big consulting firms remain careers-page employers.
+- McKinsey's home page and PwC's careers page sometimes refuse automated checks.
+- LinkedIn is link-out only.
+
+### 5. Tests performed
+
+| Command | Result |
+|---|---|
+| `npm test` | 171 passing, including the matching evaluation and unit tests for every new scoring rule |
+| `npm run test:live` | 9 passing, including all six catalogue boards |
+| `npm run lint`, `npm run typecheck`, `npm run build` | Clean |
+
+Browser checks on your real data:
+- Explore Companies: priority saved and restored.
+- Hidden Opportunities ranking.
+- Job page: role type, transferable skills and explanation.
+- Job Preferences defaults panel.
+- My Profile experience card.
+- Roland Berger research.
+- Duplicate check: two same-title Capco jobs are separate London and Edinburgh postings.
+
+### 6. Setup requirements
+
+None new. Migration `0005` and the employer seed apply automatically on start.
+
+### 7. Next phase (suggested)
+
+- Count related openings per board for type B.
+- Improve the resume parser's skill splitting.
+- Test Ollama with a real local model.
+- Grow the evaluation set with real vacancies you judge yourself.
+
 ## Phase 7: Optimisation (complete, 4 December 2026)
 
 ### 1. What was implemented

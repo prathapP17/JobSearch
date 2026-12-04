@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
-  addCompany, deleteCompany, searchWikidataByName, setCompanyFlag, updateCompanyBasics,
+  addCompany, deleteCompany, searchWikidataByName, setCompanyFlag, setCompanyPriority, updateCompanyBasics,
 } from "@/modules/company-intelligence/service";
 import { researchCompany, type ResearchResult } from "@/modules/company-intelligence/research";
 import { addContact, checkEmailDomain, deleteContact, verifyOnPage } from "@/modules/company-intelligence/contacts";
@@ -33,7 +33,7 @@ export async function researchCompanyAction(id: string, qid?: string): Promise<R
 export async function toggleCompanyFlagAction(f: FormData) {
   const id = f.get("id");
   const flag = f.get("flag");
-  if (!isId(id) || (flag !== "isShortlisted" && flag !== "isOutreachTarget")) return;
+  if (!isId(id) || (flag !== "isShortlisted" && flag !== "isOutreachTarget" && flag !== "isEnabled")) return;
   setCompanyFlag(id, flag, f.get("value") === "1");
   refresh(id);
 }
@@ -83,7 +83,7 @@ export async function updateCompanyAction(_p: S, f: FormData): Promise<S> {
   if (!isId(id)) return { error: "Invalid company" };
   try {
     updateCompanyBasics(id, {
-      website: String(f.get("website") ?? ""), careersUrl: String(f.get("careersUrl") ?? ""),
+      website: String(f.get("website") ?? ""), careersUrl: String(f.get("careersUrl") ?? ""), jobSearchUrl: String(f.get("jobSearchUrl") ?? ""),
       linkedinUrl: String(f.get("linkedinUrl") ?? ""), notes: String(f.get("notes") ?? ""),
     });
     refresh(id);
@@ -133,4 +133,12 @@ export async function deleteContactAction(f: FormData) {
   if (!isId(id)) return;
   deleteContact(id);
   refresh();
+}
+
+export async function setPriorityAction(f: FormData) {
+  const id = f.get("id");
+  const p = Number(f.get("priority"));
+  if (!isId(id) || ![0, 1, 2].includes(p)) return;
+  setCompanyPriority(id, p);
+  refresh(id);
 }

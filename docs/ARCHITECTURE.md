@@ -28,7 +28,9 @@ src/app ──────────────► src/modules (domain logic,
 | Database | SQLite (better-sqlite3) with Drizzle ORM. Migrations apply on start, a backup is taken before each new migration, and a running app picks up new migrations. | Local, zero-cost, transactional, and fast enough for tens of thousands of jobs. |
 | Network | Every outbound request goes through `services/http`: a private-address guard (SSRF), redirects checked hop by hop, per-host spacing, timeouts, at most one retry, a size cap, and robots.txt checks for page fetches. | Data from feeds and pasted links must never reach your own computer or network. |
 | Connectors | Each source implements `Connector.run()` and yields units (a board or feed). It is listed as integrated only when registered **and** in `IMPLEMENTED_CONNECTORS`; a test enforces this. | Honest integration status. |
-| Scoring | Deterministic rules: requirement extraction, then candidate facts, then weighted components. Components without data are excluded, and eligibility is kept separate from the score. | Explainable, reproducible, and works without AI. |
+| Scoring | Deterministic rules: requirement extraction (role family, entry or post-MBA wording, alternative skills), then candidate facts (experience by type of work, with your confirmed total winning), then weighted components with transferable-skill credit and class caps. Components without data are excluded, and eligibility is kept separate from the score. A 24-vacancy evaluation set guards quality, and `SCORING_VERSION` triggers one automatic re-score when the rules change. | Explainable, reproducible, measurable, and works without AI. |
+| Employers | Verified employers are defined once in `src/database/employers-catalog.ts`, with evidence, and seeded once. A board is listed only if its public API returned postings under the employer's name; others are careers-page employers. Priority orders board searches, and an off switch removes an employer from searches and hidden opportunities. | Coverage without fabricated identifiers. |
+| Defaults | Recommended search settings live in `RECOMMENDED_SEARCH` (`candidate/defaults.ts`). Other modules read only your saved preferences. | One place to change; nothing hardcoded elsewhere. |
 | Messages | Template generation from facts gathered by `gatherFacts`, with every fact recorded. Optional Ollama rewording must pass `validateRefinement`. | No invented claims, ever. |
 | Contacts | Only channels published on a public page, with source, status, date checked and verification history. | Spec §9: no guessed emails. |
 | Charts | Server-rendered SVG and HTML following the dataviz method: one-hue sequential map, single-series bars, value labels, tooltips and table views. | Accessible, with no chart dependency. The map uses bundled Natural Earth outlines. |
@@ -49,8 +51,8 @@ Company ← Job · Contact (+ ContactVerification) · CompanyCareerPage (ATS boa
 
 | Command | What it runs |
 |---|---|
-| `npm test` | 151 offline unit and integration tests. Each uses a temporary database, a mocked network and a stubbed DNS. |
-| `npm run test:live` | Each connector and a Wikidata match, against the real endpoints. |
+| `npm test` | 171 offline unit and integration tests, including the matching evaluation (fails below 95% class accuracy or 88% tier ordering). Each uses a temporary database, a mocked network and a stubbed DNS. |
+| `npm run test:live` | Each connector, a Wikidata match, and every catalogue employer board, against the real endpoints. |
 | `npm run test:perf` | Timings with 5,000 jobs (see below). |
 
 Measured on 4 December 2026:

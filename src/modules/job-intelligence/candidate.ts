@@ -1,7 +1,8 @@
 /** Facts about the candidate, derived only from the saved profile (never invented). */
 import type { CandidateProfileData } from "@/types/domain";
 import { SKILL_LEXICON } from "@/modules/resume/skills-lexicon";
-import type { EducationLevel } from "./requirements";
+import { allSkillMatches, type EducationLevel } from "./requirements";
+import { assessExperience, type ExperienceBreakdown } from "./experience";
 
 export interface CandidateFacts {
   /** Canonical skill name (lower case) → display name. */
@@ -17,6 +18,7 @@ export interface CandidateFacts {
   industries: string[];
   /** Set when roles/skills were taken from the primary resume because the profile lacks them. */
   usedResumeFallback: boolean;
+  experience: ExperienceBreakdown;
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -39,35 +41,13 @@ export function parseMonth(s: string, now = new Date()): number | null {
   return null;
 }
 
-/** Total professional experience, merging overlapping roles. Null when no role has usable dates. */
+/**
+ * Professional experience from role dates (see experience.ts): full-time and freelance roles only,
+ * excluding internships, part-time work and roles that mostly overlap full-time study.
+ */
 export function experienceYears(p: CandidateProfileData, now = new Date()): { years: number | null; basis: string; approximate: boolean } {
-  const ranges: [number, number][] = [];
-  let undated = 0;
-  const yearOnly = (d: string) => /^\s*(19|20)\d{2}\s*$/.test(d);
-  const approximate = p.experience.some((e) => yearOnly(e.startDate) || (!e.isCurrent && yearOnly(e.endDate)));
-  for (const e of p.experience) {
-    const start = parseMonth(e.startDate, now);
-    const end = e.isCurrent ? parseMonth("present", now) : parseMonth(e.endDate, now);
-    if (start === null || end === null || end < start) { undated++; continue; }
-    ranges.push([start, end + 1]);
-  }
-  if (!ranges.length) {
-    return { years: null, basis: p.experience.length ? "Roles in your profile have no usable dates" : "No work experience in your profile yet", approximate: false };
-  }
-  ranges.sort((a, b) => a[0] - b[0]);
-  let months = 0;
-  let [cs, ce] = ranges[0];
-  for (const [s, e] of ranges.slice(1)) {
-    if (s <= ce) ce = Math.max(ce, e);
-    else { months += ce - cs; [cs, ce] = [s, e]; }
-  }
-  months += ce - cs;
-  const years = Math.round((months / 12) * 10) / 10;
-  return {
-    years,
-    approximate,
-    basis: `${ranges.length} dated role${ranges.length > 1 ? "s" : ""} in your profile${undated ? ` (${undated} undated role${undated > 1 ? "s" : ""} not counted)` : ""}${approximate ? "; some dates give only the year, so this is approximate" : ""}`,
-  };
+  const b = assessExperience(p, now);
+  return { years: b.professionalYears, basis: b.summary.replace(/\.$/, ""), approximate: b.confidence === "low" && b.professionalYears !== null };
 }
 
 /** Maps any skill wording to the lexicon's canonical name where possible ("MS Excel" → "Microsoft Excel"). */
@@ -101,9 +81,13 @@ export function candidateFacts(saved: CandidateProfileData, resumeProfile?: Cand
   const skills = new Map<string, string>();
   const unverifiedSkills = new Set<string>();
   for (const s of p.skills) {
-    const key = canonicalSkill(s.name);
-    skills.set(key, s.name);
-    if (s.source === "user_stated") unverifiedSkills.add(key);
+    // A skill entry may name several skills (e.g. "Data & Analytics Microsoft Power BI"); count each one named.
+    const keys = new Set([canonicalSkill(s.name), ...allSkillMatches(s.name).map((n) => n.toLowerCase())]);
+    for (const key of keys) {
+      if (!skills.has(key) || s.source !== "user_stated") skills.set(key, s.name);
+      if (s.source === "user_stated" && !skills.has(key)) unverifiedSkills.add(key);
+      if (s.source === "user_stated") unverifiedSkills.add(key); else unverifiedSkills.delete(key);
+    }
   }
   // Software and methods named inside role descriptions also count as evidenced skills.
   const roleText = p.experience.map((e) => [e.title, ...e.responsibilities, ...e.achievements].join(" ")).join(" ");
@@ -131,12 +115,9 @@ export function candidateFacts(saved: CandidateProfileData, resumeProfile?: Cand
     if (/\b(computer|information technology)\b/i.test(d)) fields.add("computer science");
   }
 
-  const yrs = experienceYears(p);
-  if (typeof saved.experienceYearsConfirmed === "number") {
-    yrs.years = saved.experienceYearsConfirmed;
-    yrs.basis = "Total experience confirmed by you on your profile";
-    yrs.approximate = false;
-  } else if (usedResumeFallback) yrs.basis = `${yrs.basis.replace("in your profile", "in your primary resume")} — not yet reviewed in your profile`;
+  const breakdown = assessExperience({ ...p, experienceYearsConfirmed: saved.experienceYearsConfirmed });
+  const yrs = { years: breakdown.usedYears, basis: breakdown.confirmedYears !== null ? "Total experience confirmed by you on your profile" : breakdown.summary.replace(/\.$/, ""), approximate: breakdown.confidence === "low" };
+  if (breakdown.confirmedYears === null && usedResumeFallback) yrs.basis = `${yrs.basis.replace("in your profile", "in your primary resume")} — not yet reviewed in your profile`;
   return {
     skills,
     unverifiedSkills,
@@ -148,5 +129,6 @@ export function candidateFacts(saved: CandidateProfileData, resumeProfile?: Cand
     experienceText: [p.personal.summary.value ?? "", roleText, p.careerObjectives.value ?? ""].join(" "),
     industries: p.industries.map((i) => i.name.toLowerCase()),
     usedResumeFallback,
+    experience: breakdown,
   };
 }

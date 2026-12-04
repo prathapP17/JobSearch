@@ -2,7 +2,11 @@
 
 A private, locally hosted job search and career intelligence workspace. It runs on your own computer, stores everything locally, and works without any paid service or AI subscription.
 
-> **Status:** All seven phases are complete, and all 27 steps of the final acceptance test work without a paid subscription.
+> **Status:** Eight phases are complete. All 27 steps of the final acceptance test work without a paid subscription. Phase 8 added:
+> - a more accurate experience calculation;
+> - measured matching improvements (100% class accuracy on a 24-vacancy evaluation set);
+> - 21 verified major employers, 6 of them searched through public job boards;
+> - employer priorities and an on / off switch.
 >
 > | Document | Contents |
 > |---|---|
@@ -56,7 +60,7 @@ Only when you press **Search Now** or import a job link:
 | Import a job | One request to the link you entered, or to the employer's job API |
 | Exchange rates | Downloads the public European Central Bank reference-rate file (at most weekly during a search, or from Settings). Nothing is sent. |
 | Re-check listing | One request to the job's source (employer API or listing page) for that job |
-| Research employer | Wikidata queries containing the employer's website address, and up to 5 pages of the employer's own website (only where robots.txt allows) |
+| Research employer | Wikidata queries containing the employer's website address, and up to 6 pages of the employer's own website (home, careers, graduate / MBA and contact pages; only where robots.txt allows) |
 | Discover employers | One Wikidata query with the industry and countries you chose |
 | Check email domain | A DNS lookup of the email's domain (mail servers only — no email is sent) |
 
@@ -67,7 +71,7 @@ Every request is checked so it cannot reach your own computer or private network
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Start the app at localhost:3100 |
-| `npm test` | Run unit and service tests (offline, uses a temporary database) |
+| `npm test` | Run unit and service tests, including the matching evaluation (offline, uses a temporary database) |
 | `npm run test:live` | Check every connector against the real public endpoints (needs internet) |
 | `npm run test:perf` | Time the main operations with 5,000 synthetic jobs |
 | `npm run lint` | ESLint |

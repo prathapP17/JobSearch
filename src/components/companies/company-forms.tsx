@@ -98,7 +98,7 @@ export function ResearchPanel({ companyId, hasWebsite, companyName, research, se
           <Button onClick={() => start(async () => { const r = await searchByName(companyName); setNameResults(r.candidates ?? []); if (r.error) setResult({ error: r.error }); })} disabled={pending}>Find on Wikidata by name</Button>
         )}
       </div>
-      <p className="text-xs text-muted">Reads public facts from Wikidata (matched by official website) and up to five pages of the employer&apos;s own website, where robots.txt allows. Only contact details the employer publishes are recorded — addresses are never guessed.</p>
+      <p className="text-xs text-muted">Reads public facts from Wikidata (matched by official website) and up to six pages of the employer&apos;s own website (home, careers, graduate / MBA, contact), where robots.txt allows. Only contact details the employer publishes are recorded — addresses are never guessed.</p>
       {result && "error" in result && <Notice tone="danger">{result.error}</Notice>}
       {result && "message" in result && <Notice tone="success">{result.message}</Notice>}
       {ambiguous.length > 0 && <CandidateList title="Several Wikidata entries use this website — which is this employer?" candidates={ambiguous} onPick={(q) => run(q)} />}
@@ -124,13 +124,14 @@ function CandidateList({ title, candidates, onPick }: { title: string; candidate
   );
 }
 
-export function CompanyEditForm({ action, c }: { action: FormAction; c: { id: string; website: string | null; careersUrl: string | null; linkedinUrl: string | null; notes: string | null } }) {
+export function CompanyEditForm({ action, c }: { action: FormAction; c: { id: string; website: string | null; careersUrl: string | null; jobSearchUrl: string | null; linkedinUrl: string | null; notes: string | null } }) {
   const [state, formAction, pending] = useActionState(action, null);
   return (
     <form action={formAction} className="grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="id" value={c.id} />
       <Field label="Official website" htmlFor="c-web"><Input id="c-web" name="website" defaultValue={c.website ?? ""} placeholder="https://" /></Field>
       <Field label="Careers page" htmlFor="c-car"><Input id="c-car" name="careersUrl" defaultValue={c.careersUrl ?? ""} placeholder="https://" /></Field>
+      <Field label="Job search page" htmlFor="c-js"><Input id="c-js" name="jobSearchUrl" defaultValue={c.jobSearchUrl ?? ""} placeholder="https://" /></Field>
       <Field label="LinkedIn company page" htmlFor="c-li" className="sm:col-span-2"><Input id="c-li" name="linkedinUrl" defaultValue={c.linkedinUrl ?? ""} placeholder="https://www.linkedin.com/company/…" /></Field>
       <Field label="Your notes" htmlFor="c-notes" className="sm:col-span-2"><Textarea id="c-notes" name="notes" rows={3} defaultValue={c.notes ?? ""} /></Field>
       <div className="flex items-center gap-3 sm:col-span-2">
@@ -182,4 +183,15 @@ export function ContactChecks({ id, hasEmail, hasSource, action }: { id: string;
 
 export function CompanyLink({ id, name }: { id: string; name: string }) {
   return <Link href={`/companies/${id}`} className="font-medium hover:underline">{name}</Link>;
+}
+
+/** Priority picker that saves as soon as you change it. */
+export function PrioritySelect({ id, value, action }: { id: string; value: number; action: (f: FormData) => Promise<void> }) {
+  const [pending, start] = useTransition();
+  return (
+    <Select aria-label="Priority" className="min-w-[6.5rem] text-xs" defaultValue={String(value)} disabled={pending}
+      onChange={(e) => { const f = new FormData(); f.set("id", id); f.set("priority", e.target.value); start(() => action(f)); }}>
+      <option value="2">Top</option><option value="1">High</option><option value="0">Normal</option>
+    </Select>
+  );
 }

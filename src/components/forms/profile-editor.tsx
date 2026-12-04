@@ -7,7 +7,7 @@ import type {
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Select, Textarea } from "@/components/shared/ui";
 import { SourceBadge } from "@/components/shared/source-badge";
 import { cn } from "@/lib/cn";
-import { experienceYears } from "@/modules/job-intelligence/candidate";
+import { assessExperience, EMPLOYMENT_TYPE_LABEL, inferEmploymentType } from "@/modules/job-intelligence/experience";
 
 export type SaveResult = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -122,10 +122,16 @@ export function ProfileEditor({ initial, onSave, saveLabel = "Save profile", ban
             <Field label="Location" className="sm:col-span-2"><Input value={e.location} onChange={(x) => set({ location: x.target.value })} /></Field>
             <Field label="Start"><Input value={e.startDate} onChange={(x) => set({ startDate: x.target.value })} /></Field>
             <Field label="End"><Input value={e.endDate} disabled={e.isCurrent} onChange={(x) => set({ endDate: x.target.value })} /></Field>
-            <label className="flex items-end gap-2 pb-2 text-sm sm:col-span-2">
+            <label className="flex items-end gap-2 pb-2 text-sm">
               <input type="checkbox" checked={e.isCurrent} onChange={(x) => set({ isCurrent: x.target.checked, endDate: x.target.checked ? "Present" : "" })} />
-              Current role
+              Current
             </label>
+            <Field label="Type of work" hint={e.employmentType ? undefined : inferEmploymentType(e.title, e.company) ? `Inferred: ${EMPLOYMENT_TYPE_LABEL[inferEmploymentType(e.title, e.company)!]}` : "Not set"}>
+              <Select value={e.employmentType ?? ""} onChange={(x) => set({ employmentType: (x.target.value || null) as ExperienceEntry["employmentType"] })}>
+                <option value="">Not set</option>
+                {Object.entries(EMPLOYMENT_TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </Select>
+            </Field>
             <Field label="Responsibilities" hint="One per line" className="sm:col-span-6">
               <Textarea rows={Math.max(3, e.responsibilities.length + 1)} value={e.responsibilities.join("\n")}
                 onChange={(x) => set({ responsibilities: x.target.value.split("\n") })} />
@@ -223,24 +229,42 @@ function ListCard<T extends { id: string; source: CandidateProfileData["skills"]
 }
 
 function ExperienceYearsCard({ data, onChange }: { data: CandidateProfileData; onChange: (v: number | null) => void }) {
-  const computed = experienceYears(data);
+  const b = assessExperience(data);
   const confirmed = data.experienceYearsConfirmed ?? null;
+  const COUNTED: Record<string, string> = { professional: "Professional", internship: "Internship", part_time: "Part-time", volunteer: "Volunteer", during_study: "During study", undated: "Not counted" };
   return (
     <Card>
-      <CardHeader title="Total professional experience" description="Used to compare you with each job's experience and seniority requirements." />
-      <CardBody className="flex flex-wrap items-end gap-6">
-        <div>
-          <p className="text-xs text-muted">Calculated from your role dates</p>
-          <p className="tabular text-lg font-semibold">{computed.years === null ? "—" : `${computed.years} years`}</p>
-          <p className="max-w-sm text-xs text-muted">{computed.basis}.</p>
-        </div>
-        <Field label={<span className="flex items-center gap-2">Your confirmed total{confirmed !== null && <SourceBadge source="user_confirmed" />}</span>} hint="Leave empty to use the calculated figure. Count only professional work you would describe to an employer." htmlFor="p-years">
-          <div className="flex items-center gap-2">
-            <Input id="p-years" type="number" min={0} max={60} step={0.5} className="w-28" value={confirmed ?? ""} placeholder="e.g. 1.5"
-              onChange={(e) => onChange(e.target.value === "" ? null : Math.max(0, Math.min(60, Number(e.target.value))))} />
-            <span className="text-sm text-muted">years</span>
+      <CardHeader title="Total professional experience" description="Used to judge experience and seniority for every job. Your confirmed total always takes priority and is never changed automatically." />
+      <CardBody className="space-y-4">
+        <div className="flex flex-wrap items-end gap-6">
+          <div>
+            <p className="text-xs text-muted">Estimated from your roles</p>
+            <p className="tabular text-lg font-semibold">{b.professionalYears === null ? "—" : `${b.professionalYears} years`} <span className="text-xs font-normal text-muted">({b.confidence} confidence)</span></p>
+            <p className="max-w-md text-xs text-muted">{b.summary}</p>
           </div>
-        </Field>
+          <Field label={<span className="flex items-center gap-2">Your confirmed total{confirmed !== null && <SourceBadge source="user_confirmed" />}</span>} hint="Count only professional work you would describe to an employer. Leave empty to use the estimate." htmlFor="p-years">
+            <div className="flex items-center gap-2">
+              <Input id="p-years" type="number" min={0} max={60} step={0.5} className="w-28" value={confirmed ?? ""} placeholder="e.g. 1.5"
+                onChange={(e) => onChange(e.target.value === "" ? null : Math.max(0, Math.min(60, Number(e.target.value))))} />
+              <span className="text-sm text-muted">years</span>
+            </div>
+          </Field>
+        </div>
+        <p className="text-[13px]"><span className="text-muted">Used for matching: </span><span className="font-medium">{b.usedYears === null ? "not available" : `${b.usedYears} years`}</span> <span className="text-muted">— {b.usedSource}.</span>
+          {confirmed !== null && b.professionalYears !== null && Math.abs(confirmed - b.professionalYears) >= 1 && <span className="text-warning"> The estimate differs from your confirmed total; your total is kept.</span>}</p>
+        {b.roles.length > 0 && (
+          <ul className="divide-y divide-border rounded-md border border-border text-[13px]">
+            {b.roles.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
+                <span className="font-medium">{r.title || "Untitled role"}</span>
+                <span className="text-muted">{EMPLOYMENT_TYPE_LABEL[r.type]}{r.typeSource === "you" ? "" : r.typeSource === "inferred" ? " (inferred)" : " (assumed)"}</span>
+                <Badge tone={r.counted === "professional" ? "success" : r.counted === "undated" ? "neutral" : "info"}>{COUNTED[r.counted]}</Badge>
+                {r.months !== null && <span className="tabular text-xs text-muted">{Math.round((r.months / 12) * 10) / 10} yrs{r.precision === "year" ? " (year-only dates)" : ""}</span>}
+                <span className="w-full text-xs text-muted">{r.note}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </CardBody>
     </Card>
   );

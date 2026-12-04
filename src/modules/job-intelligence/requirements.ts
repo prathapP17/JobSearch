@@ -3,6 +3,7 @@
  * the same text always yields the same result, and nothing absent is assumed.
  */
 import { SKILL_LEXICON } from "@/modules/resume/skills-lexicon";
+import { roleFamily, type RoleFamily } from "./role-family";
 
 export type SeniorityLevel = "entry" | "junior" | "mid" | "senior" | "lead";
 export type EducationLevel = "secondary" | "bachelor" | "master" | "phd";
@@ -18,6 +19,15 @@ export interface JobRequirements {
   growthSignals: string[];
   industry: string | null;
   hasSections: boolean;
+  roleFamily: RoleFamily;
+  /** Role expects experience before an MBA (e.g. "post-MBA associate"). */
+  postMba: boolean;
+  /** Explicit entry-level wording: graduate, intern, trainee, 0–2 years… */
+  entryLevel: boolean;
+  /** Technical / engineering context where an engineering degree is relevant. */
+  technical: boolean;
+  /** Skills listed as alternatives ("HubSpot or Salesforce") — any one satisfies the group. */
+  alternatives: string[][];
 }
 
 const REQUIRED_HEAD = /^(\W*)(requirements?|qualifications?|minimum qualifications|basic qualifications|what you('|’)ll need|what you need|what we('|’)re looking for|who you are|about you|you have|you will have|must have|skills( and| &) experience|your profile|experience required|key requirements)\b/i;
@@ -44,6 +54,14 @@ const EXTRA_SKILLS: [string, RegExp][] = [
   ["ESG reporting", /\b(ESG|sustainability) (reporting|disclosures?)\b|\b(CSRD|GRI|TCFD|ISSB)\b/],
   ["Carbon markets", /\bcarbon (markets?|credits?|offsets?)\b/i],
 ];
+
+/** Every known skill named in a text, with no filtering (used for candidate skill wording). */
+export function allSkillMatches(text: string): string[] {
+  const found = new Set<string>();
+  for (const e of SKILL_LEXICON) if (e.patterns.some((p) => p.test(text))) found.add(e.name);
+  for (const [name, re] of EXTRA_SKILLS) if (re.test(text)) found.add(name);
+  return [...found];
+}
 
 export function skillsIn(text: string): string[] {
   const found = new Set<string>();
@@ -135,6 +153,16 @@ const TITLE_LEVELS: [SeniorityLevel, RegExp][] = [
   ["junior", /\b(junior|jr\.?|associate|coordinator|assistant|analyst|executive|specialist|consultant|representative)\b/i],
 ];
 
+const ENTRY_RE = /\b(graduate (programme|program|scheme|analyst|consultant|role)|recent graduates?|intern(ship)?|trainee|entry[- ]level|early careers?|currently studying|campus hire|0\s*[-–]\s*[12]\s*years|no (prior )?experience (is )?required)\b/i;
+const POST_MBA_RE = /\bpost[- ]?mba\b|\b(prior to|before) (your|the|their|an|completing your) mba\b|\bpre[- ]mba (work )?experience\b/i;
+const TECH_RE = /\b(electrical|electronics?|energy|power systems?|grid|renewables?|engineering|technical|industrial|automation|manufacturing|semiconductor|utilities)\b/i;
+/** Technical when the title says so, or the description uses at least two distinct engineering terms (one passing mention is not enough). */
+function isTechnical(title: string, description: string): boolean {
+  if (TECH_RE.test(title)) return true;
+  const found = new Set([...description.slice(0, 2000).matchAll(new RegExp(TECH_RE.source, "gi"))].map((m) => m[1].toLowerCase().replace(/s$/, "")));
+  return found.size >= 2;
+}
+
 function inferSeniority(title: string, minYears: number | null, text: string): JobRequirements["seniority"] & { managesPeople: boolean } {
   const signals: string[] = [];
   const managesPeople = /\b(manage|lead|leading|supervis\w*)\s+(a\s+)?(team|staff|people|direct reports)\b|\bdirect reports\b|\bpeople management\b/i.test(text);
@@ -153,6 +181,11 @@ function inferSeniority(title: string, minYears: number | null, text: string): J
   if (fromYears && fromTitle && order.indexOf(fromTitle) > order.indexOf(fromYears)) level = order[Math.min(order.indexOf(fromTitle), order.indexOf(fromYears) + 1)];
   if (managesPeople && level && order.indexOf(level) < order.indexOf("senior")) level = "senior";
   if (managesPeople && !level) level = "senior";
+  // Explicit entry-level wording outranks a generic title ("Graduate Analyst", "0-2 years").
+  if (ENTRY_RE.test(`${title}\n${text}`) && !managesPeople && (minYears === null || minYears <= 2)) {
+    level = "entry";
+    signals.push("entry-level wording");
+  }
   return { level, signals, managesPeople };
 }
 
@@ -199,5 +232,10 @@ export function extractRequirements(job: { title: string; description: string | 
     growthSignals: GROWTH.filter(([, re]) => re.test(description)).map(([g]) => g),
     industry,
     hasSections: s.sawHeading,
+    roleFamily: roleFamily(job.title, description),
+    postMba: POST_MBA_RE.test(`${job.title}\n${description}`),
+    entryLevel: seniority.level === "entry",
+    technical: isTechnical(job.title, description),
+    alternatives: reqText.split("\n").filter((l) => /\bor\b/i.test(l)).map((l) => skillsIn(l)).filter((g) => g.length >= 2),
   };
 }

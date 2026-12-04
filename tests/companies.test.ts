@@ -88,6 +88,32 @@ describe("company type and opportunity classification", () => {
     expect(o.suggestedRoles).toContain("Business Analyst");
     expect(o.approach[0]).toMatch(/careers page/);
   });
+
+  it("ranks by your priority, then realistic entry and international reach", () => {
+    const plain = classifyOpportunity(sig({ industry: "Consulting" }), ctx);
+    expect(plain.type).toBe("relevant_employer"); // industry text is enough to recognise a consulting firm
+    const grad = classifyOpportunity(sig({ industry: "Consulting", programmes: ["graduate programme"], countries: Array.from({ length: 12 }, (_, i) => `C${i}`) }), ctx);
+    const top = classifyOpportunity(sig({ industry: "Consulting", priority: 2 }), ctx);
+    expect(grad.rank).toBeGreaterThan(plain.rank);
+    expect(top.rank).toBeGreaterThan(grad.rank);
+    expect(grad.rankReasons.join(" ")).toMatch(/early-career/);
+    expect(top.rankReasons[0]).toMatch(/Top priority/);
+  });
+
+  it("builds LinkedIn search links only (never fetched), including a people page from a known company page", async () => {
+    const { linkedinSearchLinks } = await import("@/modules/company-intelligence/contacts");
+    const links = linkedinSearchLinks("Acme", "https://www.linkedin.com/company/acme/");
+    expect(links.map((l) => l.label)).toEqual(expect.arrayContaining(["Campus / university recruiters", "Graduate recruitment", "Consulting recruiters", "Heads of transformation", "Heads of strategy", "Company people page"]));
+    expect(links.find((l) => l.label === "Company people page")!.url).toBe("https://www.linkedin.com/company/acme/people/");
+    expect(linkedinSearchLinks("Acme", "https://evil.example/company/x").some((l) => l.label === "Company people page")).toBe(false);
+  });
+
+  it("finds graduate / MBA pages and MBA programmes on the employer's site", () => {
+    const html = `<a href="/careers">Careers</a><a href="/careers/students-and-graduates">Students & graduates</a><a href="https://other.com/mba">MBA</a><p>Our post-MBA associate programme and graduate programme open each autumn.</p>`;
+    const f = parsePage(html, "https://www.acme.com/", "acme.com");
+    expect(f.links.earlyCareers).toEqual(["https://www.acme.com/careers/students-and-graduates"]);
+    expect(f.programmes).toEqual(expect.arrayContaining(["post-mba associate", "graduate programme"]));
+  });
 });
 
 /* ---------------- offline research with a mocked network ---------------- */

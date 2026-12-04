@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ensureScoresCurrent } from "@/modules/job-intelligence/service";
 import { connection } from "next/server";
 import { CheckCircle2, Circle, Search } from "lucide-react";
 import { sql, type SQL } from "drizzle-orm";
@@ -22,6 +23,7 @@ const count = (table: SQLiteTable, where?: SQL) =>
 
 export default async function OverviewPage() {
   await connection();
+  ensureScoresCurrent();
   const profile = getProfile().data;
   const resumes = listResumes();
   const check = profileChecklist(profile, resumes.length > 0);

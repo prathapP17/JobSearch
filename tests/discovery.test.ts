@@ -5,10 +5,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parseLocation } from "@/modules/job-discovery/location";
 import { classifySponsorship, remoteEligibility } from "@/modules/job-discovery/classify";
 import { buildJobFilter, criteriaPhrases, criteriaQueries } from "@/modules/job-discovery/filter";
+import { detectLanguage } from "@/modules/job-discovery/language";
 import { htmlToText, toIsoDate } from "@/modules/job-discovery/text";
 import { parseRobots, robotsAllows } from "@/services/http";
 import { fillTemplate } from "@/modules/job-discovery/external-links";
-import { defaultSearchCriteria } from "@/modules/candidate/defaults";
+import { defaultSearchCriteria, withRecommendedSearch } from "@/modules/candidate/defaults";
 import type { NormalizedJob } from "@/modules/job-discovery/types";
 import type { SearchCriteria } from "@/types/domain";
 
@@ -89,6 +90,31 @@ describe("criteria filter", () => {
     expect(keep(job({ title: "Senior Business Analyst" })).keep).toBe(true);
     expect(keep(job({ title: "Management Consulting Associate" })).keep).toBe(true);
     expect(keep(job({ title: "Staff Software Engineer" })).keep).toBe(false);
+  });
+  it("filters by listing language only when the language is clear", () => {
+    const en = "You will work with our clients and the team to improve processes. Your experience in analysis and stakeholder work will help you grow. We offer training for graduates and you will join a friendly team in the office with flexible work. The role is for you if you enjoy data and people.";
+    const de = "Wir suchen für unser Team in Berlin eine engagierte Person. Sie unterstützen die Analyse von Prozessen und arbeiten mit unseren Kunden. Ihre Erfahrung mit Daten und die Kenntnisse in Excel sind von Vorteil. Wir bieten eine Einarbeitung und flexible Arbeitszeiten bei einer offenen Kultur und einem starken Team für die Zukunft.";
+    expect(detectLanguage(en)).toBe("en");
+    expect(detectLanguage(de)).toBe("de");
+    expect(detectLanguage("Business Analyst")).toBeNull();
+    const f = buildJobFilter({ ...c, listingLanguages: ["en"] });
+    expect(f(job({ description: en })).keep).toBe(true);
+    expect(f(job({ description: de }))).toMatchObject({ keep: false, reason: "listing in German" });
+    expect(f(job({ description: "Short text." })).keep).toBe(true); // unclear is kept
+    expect(buildJobFilter({ ...c, listingLanguages: [] })(job({ description: de })).keep).toBe(true);
+  });
+  it("keeps jobs that need sponsorship discoverable (eligibility is shown, never used to drop a listing)", () => {
+    const f = buildJobFilter(c);
+    expect(f(job({ country: "GB", description: "Visa sponsorship is not available for this role. You must have the right to work in the UK." })).keep).toBe(true);
+    expect(f(job({ country: "US", description: "We are unable to sponsor visas." })).keep).toBe(true);
+  });
+  it("applies recommended defaults without dropping your own lists", () => {
+    const mine: SearchCriteria = { ...c, worldwide: false, includeCountries: ["AE"], excludedCountries: ["US"], customTitles: ["Strategy Associate"], sourceKeys: ["greenhouse"], categories: ["marketing"] };
+    const r = withRecommendedSearch(mine);
+    expect(r.worldwide).toBe(true);
+    expect(r.categories).toContain("consulting");
+    expect(r.listingLanguages).toEqual(["en"]);
+    expect(r).toMatchObject({ excludedCountries: ["US"], customTitles: ["Strategy Associate"], sourceKeys: ["greenhouse"], includeCountries: ["AE"] });
   });
   it("applies excluded keywords, countries and arrangements", () => {
     const f = buildJobFilter({ ...c, excludedKeywords: ["director"], excludedCountries: ["US"], workArrangements: ["Hybrid"] });

@@ -57,3 +57,16 @@ describe("live connectors", () => {
     check("weworkremotely", parseWwrRss(r.text));
   });
 });
+
+describe("live employer catalogue boards", () => {
+  it("every catalogue board returns postings under the employer's own name", async () => {
+    const { MAJOR_EMPLOYERS } = await import("@/database/employers-catalog");
+    const { probeBoardPublic } = await import("./probe-board");
+    for (const e of MAJOR_EMPLOYERS.filter((x) => x.board)) {
+      const r = await probeBoardPublic(e.board!.provider, e.board!.token, e.name);
+      console.log(`${e.name}: ${e.board!.provider}/${e.board!.token} → ${r.count} postings · named “${r.name ?? "-"}”`);
+      expect(r.count, `${e.name} board is empty`).toBeGreaterThan(0);
+      expect(r.mentions, `${e.name} board does not name the employer`).toBe(true);
+    }
+  }, 120_000);
+});

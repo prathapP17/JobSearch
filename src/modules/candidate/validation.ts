@@ -16,6 +16,7 @@ export const profileSchema = z.object({
   experience: z.array(z.object({
     ...base, title: str(200), company: str(200), location: str(200), startDate: str(40), endDate: str(40),
     isCurrent: z.boolean(), responsibilities: z.array(str(2000)).max(50), achievements: z.array(str(2000)).max(50),
+    employmentType: z.enum(["full_time", "freelance", "part_time", "internship", "volunteer", "other"]).nullable().optional(),
   })).max(50),
   skills: z.array(z.object({ ...base, name: str(100), category: z.enum(["technical", "business", "software", "other"]), evidence: str(500).optional() })).max(300),
   certifications: z.array(simple).max(100),
@@ -52,4 +53,5 @@ export const searchCriteriaSchema = z.object({
   careerLevels: list(), employmentTypes: list(), workArrangements: list(), worldwide: z.boolean(),
   includeCountries: list(), excludedCountries: list(), preferredCountries: list(), cities: list(),
   industries: list(), sourceKeys: list(), postedWithinDays: z.number().int().positive().max(365).nullable(),
+  listingLanguages: z.array(z.enum(["en", "de", "fr", "es", "nl", "pt", "it"])).max(10).optional(),
 });

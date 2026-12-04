@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ensureScoresCurrent } from "@/modules/job-intelligence/service";
 import { connection } from "next/server";
 import { Compass } from "lucide-react";
 import { listCompanies } from "@/modules/company-intelligence/service";
@@ -13,6 +14,7 @@ const ORDER: OpportunityType[] = ["company_recruiting", "speculative", "relevant
 
 export default async function HiddenOpportunitiesPage({ searchParams }: PageProps<"/hidden-opportunities">) {
   await connection();
+  ensureScoresCurrent();
   const sp = await searchParams;
   const filter = typeof sp.type === "string" && (ORDER as string[]).includes(sp.type) ? (sp.type as OpportunityType) : null;
   const all = listCompanies();
@@ -23,7 +25,7 @@ export default async function HiddenOpportunitiesPage({ searchParams }: PageProp
 
   return (
     <>
-      <PageHeader title="Hidden Opportunities" description="Employers worth approaching even though they have no advertised vacancy that fits you." />
+      <PageHeader title="Hidden Opportunities" description="Employers worth approaching even though they have no advertised vacancy that fits you. Within each type, your priority employers come first, then those with realistic entry routes and international reach." />
       <div className="mb-4">
         <Notice tone="info">
           Suggested roles on this page are <strong>ideas for what to ask about — not advertised vacancies</strong>. {advertised} employer{advertised === 1 ? " has" : "s have"} confirmed vacancies that fit you — see <Link className="underline" href="/companies?opportunity=advertised">those employers</Link> or <Link className="underline" href="/jobs">Find Jobs</Link>.
@@ -40,7 +42,7 @@ export default async function HiddenOpportunitiesPage({ searchParams }: PageProp
         </EmptyState></Card>
       ) : (
         <div className="space-y-3">
-          {shown.sort((a, b) => ORDER.indexOf(a.opportunity.type!) - ORDER.indexOf(b.opportunity.type!)).map((c) => (
+          {shown.sort((a, b) => ORDER.indexOf(a.opportunity.type!) - ORDER.indexOf(b.opportunity.type!) || b.opportunity.rank - a.opportunity.rank).map((c) => (
             <Card key={c.id}>
               <CardBody className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -52,6 +54,7 @@ export default async function HiddenOpportunitiesPage({ searchParams }: PageProp
                 {c.opportunity.suggestedRoles.length > 0 && (
                   <p className="text-[13px]"><span className="text-muted">Could ask about (suggestion, not a vacancy): </span>{c.opportunity.suggestedRoles.join(" · ")}</p>
                 )}
+                {c.opportunity.rankReasons.length > 0 && <p className="text-xs text-muted">Listed higher because: {c.opportunity.rankReasons.join(" · ")}</p>}
                 <p className="text-[13px] text-muted">First step: {c.opportunity.approach[0]}</p>
                 <div className="flex flex-wrap gap-2">
                   <Link href={`/companies/${c.id}`} className={buttonClass("secondary", "sm")}>Open employer</Link>

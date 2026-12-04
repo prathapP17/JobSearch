@@ -7,7 +7,7 @@ import { findByWebsite, getFacts, wikidataUrl, type WikidataCandidate, type Wiki
 import { parsePage, registrableDomain, extractEmails, type PageFindings } from "./site-parse";
 import { inferCompanyType } from "./classify";
 
-const MAX_EXTRA_PAGES = 4;
+const MAX_EXTRA_PAGES = 5;
 
 export interface ResearchResult {
   ok: boolean;
@@ -77,7 +77,7 @@ function applyWikidata(companyId: string, f: WikidataFacts, provenance: Record<s
 
 /**
  * Researches one company (user-initiated): Wikidata facts matched by official website,
- * then up to five pages of the company's own website for careers/contact information.
+ * then up to six pages of the company's own website (home, careers, graduate / MBA, contact) for careers/contact information.
  */
 export async function researchCompany(companyId: string, opts: { qid?: string } = {}): Promise<ResearchResult> {
   const db = getDb();
@@ -119,11 +119,19 @@ export async function researchCompany(companyId: string, opts: { qid?: string } 
     const domain = registrableDomain(home.hostname);
     const homePage = await fetchPage(fresh.website, domain, log, signal);
     const pages: { url: string; f: PageFindings }[] = homePage ? [{ url: fresh.website, f: homePage }] : [];
-    const queue = homePage ? [...homePage.links.careers.slice(0, 2), ...homePage.links.contact.slice(0, 1), ...homePage.links.about.slice(0, 1)] : [];
+    const queue = homePage ? [...homePage.links.careers.slice(0, 2), ...homePage.links.earlyCareers.slice(0, 1), ...homePage.links.contact.slice(0, 1), ...homePage.links.about.slice(0, 1)] : [];
     if (fresh.careersUrl && !queue.includes(fresh.careersUrl)) queue.unshift(fresh.careersUrl);
-    for (const url of [...new Set(queue)].slice(0, MAX_EXTRA_PAGES)) {
+    const seen = new Set<string>();
+    for (let i = 0; i < queue.length && seen.size < MAX_EXTRA_PAGES; i++) {
+      const url = queue[i];
+      if (seen.has(url) || url === fresh.website) continue;
+      seen.add(url);
       const f = await fetchPage(url, domain, log, signal);
-      if (f) pages.push({ url, f });
+      if (!f) continue;
+      pages.push({ url, f });
+      // A careers page often links to its graduate / MBA page: read it next (within the same page budget).
+      const next = f.links.earlyCareers.find((u) => !seen.has(u) && !queue.includes(u));
+      if (next) queue.splice(i + 1, 0, next);
     }
     for (const { url, f } of pages) {
       if (!fresh.careersUrl && !patch.careersUrl && f.links.careers[0]) { patch.careersUrl = f.links.careers[0]; provenance.careersUrl = url; }

@@ -22,6 +22,8 @@ export interface CompanySignals {
   boardOpenPostings: number;
   careersUrl: string | null;
   contactChannels: { kind: string; value: string; status: string }[];
+  /** Your priority for this employer (2 top, 1 high, 0 normal). */
+  priority?: number;
 }
 
 export interface CompanyOpportunity {
@@ -29,6 +31,20 @@ export interface CompanyOpportunity {
   reasons: string[];
   suggestedRoles: string[];
   approach: string[];
+  /** Ordering within hidden opportunities: your priority, then realistic entry, then international reach. Not a vacancy score. */
+  rank: number;
+  rankReasons: string[];
+}
+
+/** Company type from the classified type, else from the industry text. */
+function typeOf(s: CompanySignals): string {
+  if (s.companyType) return s.companyType;
+  const i = (s.industry ?? "").toLowerCase();
+  if (/consult|advisory/.test(i)) return "Consulting firm";
+  if (/sustainab|esg|climate/.test(i)) return "Sustainability-focused business";
+  if (/engineer|energy|automation|electric/.test(i)) return "Engineering firm";
+  if (/technolog|software/.test(i)) return "Technology firm";
+  return "";
 }
 
 const ROLE_SUGGESTIONS: Record<string, string[]> = {
@@ -43,8 +59,9 @@ const ROLE_SUGGESTIONS: Record<string, string[]> = {
 
 export function classifyOpportunity(s: CompanySignals, ctx: { criteria: SearchCriteria; homeCountries: string[] }): CompanyOpportunity {
   const reasons: string[] = [];
-  const t = s.companyType ?? "";
+  const t = typeOf(s);
   if (/Consulting|Sustainability/.test(t)) reasons.push(`${t} — matches your consulting / transformation / sustainability direction`);
+  else if (/Engineering/.test(t)) reasons.push(`${t} — business, project and commercial roles here value your electrical engineering degree`);
   else if (s.industry && ctx.criteria.industries.includes(s.industry)) reasons.push(`${s.industry} is one of your preferred industries`);
   const home = s.countries.filter((c) => ctx.homeCountries.includes(c));
   if (home.length) reasons.push(`Operates in ${home.map(countryName).join(", ")}, where you already have work rights`);
@@ -82,5 +99,18 @@ export function classifyOpportunity(s: CompanySignals, ctx: { criteria: SearchCr
   else if (general) approach.push(`Ask the general enquiries address ${general.value} who handles recruitment — keep it brief.`);
   approach.push("Find the talent-acquisition team on LinkedIn (search links on the company page), then send a personalised connection request.");
   if (s.programmes.length) approach.push("Mention the specific programme you are interested in and your MBA + engineering background.");
-  return { type, reasons, suggestedRoles, approach };
+  // Ranking: realistic entry and international potential, with your own priority first.
+  const rankReasons: string[] = [];
+  let rank = (s.priority ?? 0) * 100;
+  if (s.priority) rankReasons.push(s.priority >= 2 ? "Top priority for you" : "High priority for you");
+  if (s.programmes.length) { rank += 30; rankReasons.push("Runs graduate / early-career programmes (realistic entry)"); }
+  if (/Consulting/.test(t)) { rank += 20; rankReasons.push("Consulting employer — your primary direction"); }
+  else if (/Sustainability/.test(t)) { rank += 10; rankReasons.push("Sustainability employer — one of your directions"); }
+  else if (/Engineering/.test(t)) { rank += 10; rankReasons.push("Engineering employer — your electrical engineering degree is relevant"); }
+  if (home.length) { rank += 15; rankReasons.push("Hires where you already have work rights"); }
+  if (preferred.length) rank += 10;
+  if (s.countries.length >= 10) { rank += 10; rankReasons.push(`Operates in ${s.countries.length} countries (international mobility)`); }
+  else if (s.countries.length >= 3) rank += 5;
+  if (s.contactChannels.some((c) => c.kind === "recruitment_email" || c.kind === "contact_form")) { rank += 5; rankReasons.push("Has a published recruitment channel"); }
+  return { type, reasons, suggestedRoles, approach, rank, rankReasons };
 }

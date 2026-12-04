@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb } from "@/database/client";
 import { company, companyCareerPage } from "@/database/schema";
 import type { NormalizedJob } from "@/modules/job-discovery/types";
@@ -40,7 +40,9 @@ export function boardsFor(provider: string): Board[] {
     .select({ id: companyCareerPage.id, token: companyCareerPage.atsBoardToken, companyName: company.name, companyId: company.id })
     .from(companyCareerPage)
     .innerJoin(company, eq(company.id, companyCareerPage.companyId))
-    .where(and(eq(companyCareerPage.atsProvider, provider), eq(companyCareerPage.isEnabled, true)))
+    .where(and(eq(companyCareerPage.atsProvider, provider), eq(companyCareerPage.isEnabled, true), eq(company.isEnabled, true)))
+    // Your priority employers are searched first.
+    .orderBy(desc(company.priority), asc(company.name))
     .all()
     .filter((b): b is Board => !!b.token);
 }

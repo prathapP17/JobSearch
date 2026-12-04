@@ -4,13 +4,14 @@ import type { MatchBreakdown } from "@/types/domain";
 import { Badge, Card, CardBody, CardHeader } from "@/components/shared/ui";
 import { DataConfidenceBadge, MatchBadge } from "./status-badges";
 import { formatDateTime } from "@/lib/format";
+import { ExplainMatch } from "./explain-match";
 
-export function MatchAnalysis({ m }: { m: { score: number; classification: string; dataConfidence: string; breakdown: MatchBreakdown; computedAt: string } | null }) {
+export function MatchAnalysis({ m, jobId }: { jobId?: string; m: { score: number; classification: string; dataConfidence: string; breakdown: MatchBreakdown; computedAt: string } | null }) {
   if (!m) {
     return (
       <Card>
         <CardHeader title="Match analysis" />
-        <CardBody><p className="text-sm text-muted">Not scored yet. Use “Recalculate matches” on Find Jobs.</p></CardBody>
+        <CardBody><p className="text-sm text-muted">Not scored yet. Matches are calculated after a search, an import or a profile change.</p></CardBody>
       </Card>
     );
   }
@@ -26,6 +27,7 @@ export function MatchAnalysis({ m }: { m: { score: number; classification: strin
         <div className="rounded-md bg-accent-soft/60 px-3.5 py-2.5 text-sm">
           <p className="flex items-start gap-2"><ArrowRight size={15} className="mt-0.5 shrink-0 text-accent" /><span><span className="font-medium">Recommended next step: </span>{b.nextStep}</span></p>
         </div>
+        {b.roleFamily && <p className="text-[13px]"><span className="text-muted">Role type (from the title and duties): </span><span className="font-medium">{b.roleFamily}</span></p>}
 
         <div className="space-y-2.5">
           {b.components.map((c) => (
@@ -50,16 +52,21 @@ export function MatchAnalysis({ m }: { m: { score: number; classification: strin
           <List title="Gaps" icon={<CircleMinus size={14} className="text-warning" />} items={[...b.gaps, ...(b.experienceGaps ?? [])]} empty="No gaps identified." />
         </div>
 
-        {(b.matchingSkills.length > 0 || b.missingSkills.length > 0 || (b.optionalSkillsMissing?.length ?? 0) > 0) && (
+        {(b.matchingSkills.length > 0 || b.missingSkills.length > 0 || (b.optionalSkillsMissing?.length ?? 0) > 0 || (b.transferableSkills?.length ?? 0) > 0) && (
           <div className="space-y-1.5 text-[13px]">
             {b.matchingSkills.length > 0 && <p><span className="text-muted">Matching skills: </span>{b.matchingSkills.map((s) => <Badge key={s} tone="success" className="mr-1">{s}</Badge>)}</p>}
             {b.missingSkills.length > 0 && <p><span className="text-muted">Missing required skills: </span>{b.missingSkills.map((s) => <Badge key={s} tone="warning" className="mr-1">{s}</Badge>)}</p>}
+            {(b.transferableSkills?.length ?? 0) > 0 && (
+              <p><span className="text-muted">Partly transferable (partial credit, not counted as a skill you have): </span>{b.transferableSkills!.map((t) => `${t.from} → ${t.wanted}`).join(", ")}</p>
+            )}
             {(b.optionalSkillsMatched?.length ?? 0) > 0 && <p><span className="text-muted">Preferred skills you have: </span>{b.optionalSkillsMatched!.join(", ")}</p>}
             {(b.optionalSkillsMissing?.length ?? 0) > 0 && <p><span className="text-muted">Preferred skills you lack: </span>{b.optionalSkillsMissing!.join(", ")}</p>}
           </div>
         )}
 
         {b.concerns.length > 0 && <List title="Potential concerns" icon={<CircleAlert size={14} className="text-danger" />} items={b.concerns} empty="" />}
+
+        {jobId && <ExplainMatch jobId={jobId} />}
 
         {b.recommendedResume && (
           <p className="flex items-start gap-2 text-[13px]"><FileText size={14} className="mt-0.5 shrink-0 text-muted" />

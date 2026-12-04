@@ -4,14 +4,16 @@ import { getDb } from "@/database/client";
 import { company, job, jobMatch, jobSource, jobSourceRecord, resume } from "@/database/schema";
 import { getProfile } from "@/modules/candidate/service";
 import { getActiveSearchProfile, getJobPreference } from "@/modules/preferences/service";
-import { getMatchWeights } from "@/modules/settings/service";
+import { getMatchWeights, getSetting, setSetting } from "@/modules/settings/service";
 import { getRates } from "@/services/currency";
 import { getJson, HttpError, httpGet, checkRobots } from "@/services/http";
 import { candidateFacts } from "./candidate";
 import { extractRequirements } from "./requirements";
 import { extractSalary } from "./salary";
 import { assessEligibility } from "./eligibility";
-import { scoreJob } from "./scoring";
+import { scoreJob, SCORING_VERSION } from "./scoring";
+import { deterministicExplanation, explainWithAi } from "./explain";
+import { getAiProvider } from "@/services/ai";
 
 /** The candidate facts scoring uses right now (profile, with resume fallback). */
 export function currentCandidateFacts() {
@@ -81,8 +83,30 @@ export function rescoreJobs(jobIds?: string[]): { scored: number; ms: number } {
   return { scored: rows.length, ms: Date.now() - started };
 }
 
+/** Recalculates stored matches once after the scoring rules change (cheap no-op otherwise). */
+export function ensureScoresCurrent() {
+  if (getSetting<string | null>("scoringVersion", null) === SCORING_VERSION) return;
+  rescoreJobs();
+  setSetting("scoringVersion", SCORING_VERSION);
+}
+
 export function getMatch(jobId: string) {
   return getDb().select().from(jobMatch).where(and(eq(jobMatch.jobId, jobId), isNull(jobMatch.resumeId))).get() ?? null;
+}
+
+/** Plain-English explanation of a stored match. Uses the local model when set up; otherwise (or if it invents anything) the deterministic text. */
+export async function explainMatch(jobId: string): Promise<{ text: string; generator: string; note?: string } | null> {
+  const m = getMatch(jobId);
+  if (!m) return null;
+  const base = deterministicExplanation(m);
+  const provider = await getAiProvider();
+  if (!provider) return { text: base, generator: "rules" };
+  try {
+    const r = await explainWithAi(provider, base);
+    return r.ok ? { text: r.text, generator: provider.name } : { text: base, generator: "rules", note: `The local model's wording was rejected: ${r.reason}` };
+  } catch (e) {
+    return { text: base, generator: "rules", note: `Local AI failed: ${(e as Error).message}` };
+  }
 }
 
 export function matchStats() {

@@ -9,7 +9,7 @@ import { INFORMATION_STATES, OPPORTUNITY_TYPES, type OpportunityType } from "@/t
 import { Badge, Card, CardBody, CardHeader, Notice, PageHeader, buttonClass } from "@/components/shared/ui";
 import { EligibilityBadge, MatchBadge, SponsorshipBadge, VerificationBadge } from "@/components/jobs/status-badges";
 import { deleteImportedJobAction, reverifyJobAction, toggleShortlistAction } from "../actions";
-import { getMatch } from "@/modules/job-intelligence/service";
+import { getMatch, ensureScoresCurrent } from "@/modules/job-intelligence/service";
 import { assessEligibility } from "@/modules/job-intelligence/eligibility";
 import { getJobPreference } from "@/modules/preferences/service";
 import { MatchAnalysis } from "@/components/jobs/match-analysis";
@@ -36,6 +36,7 @@ function Fact({ label, value, state = "not_found" }: { label: string; value: Rea
 
 export default async function JobDetailPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
   await connection();
+  ensureScoresCurrent();
   const { id } = await params;
   const sp = await searchParams;
   const d = getJobDetail(id);
@@ -89,7 +90,7 @@ export default async function JobDetailPage({ params, searchParams }: PageProps<
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="space-y-6 lg:col-span-2">
-          <MatchAnalysis m={match} />
+          <MatchAnalysis m={match} jobId={j.id} />
           {company && <ApplicationSupport companyId={company.id} jobId={j.id} breakdown={match?.breakdown ?? null} />}
           <Card>
             <CardHeader title="Job description" description="As published by the source. Not edited or summarised." />

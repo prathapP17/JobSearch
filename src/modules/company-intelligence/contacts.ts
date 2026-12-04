@@ -112,13 +112,21 @@ export function deleteContact(contactId: string) {
   getDb().delete(contact).where(eq(contact.id, contactId)).run();
 }
 
-/** Link-outs for finding recruiters yourself on LinkedIn (never fetched by this app). */
-export function linkedinSearchLinks(companyName: string) {
+/** Link-outs for finding recruiters yourself on LinkedIn (never fetched or read by this app). */
+export function linkedinSearchLinks(companyName: string, linkedinUrl?: string | null) {
   const q = (s: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(s)}`;
-  return [
+  const links = [
     { label: "Talent acquisition", url: q(`${companyName} talent acquisition`) },
     { label: "Recruiters", url: q(`${companyName} recruiter`) },
+    { label: "Campus / university recruiters", url: q(`${companyName} campus recruiter`) },
+    { label: "Graduate recruitment", url: q(`${companyName} graduate recruitment`) },
+    { label: "Consulting recruiters", url: q(`${companyName} consulting recruiter`) },
     { label: "HR business partners", url: q(`${companyName} HR business partner`) },
-    { label: "Strategy / transformation leaders", url: q(`${companyName} head of strategy transformation`) },
+    { label: "Heads of transformation", url: q(`${companyName} head of transformation`) },
+    { label: "Heads of strategy", url: q(`${companyName} head of strategy`) },
   ];
+  if (linkedinUrl && /^https:\/\/([a-z]+\.)?linkedin\.com\/company\/[^/]+/i.test(linkedinUrl)) {
+    links.push({ label: "Company people page", url: `${linkedinUrl.replace(/\/+$/, "")}/people/` });
+  }
+  return links;
 }

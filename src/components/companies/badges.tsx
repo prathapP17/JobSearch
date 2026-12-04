@@ -21,3 +21,14 @@ export const CONTACT_KIND_LABEL: Record<string, string> = {
   recruitment_email: "Recruitment email", general_email: "General enquiries email", person: "Named contact",
   contact_form: "Official contact form", phone: "Telephone", linkedin: "LinkedIn profile",
 };
+
+export const INTEGRATION_METHOD: Record<string, { label: string; tone: Tone; hint: string }> = {
+  ats_api: { label: "Searched automatically", tone: "success", hint: "Its public job board is searched when you press Search Now." },
+  careers_page: { label: "Careers page", tone: "neutral", hint: "No public job API. Open its job search yourself and use Import a job." },
+  manual: { label: "Manual", tone: "neutral", hint: "Track it by hand." },
+};
+
+export function IntegrationBadge({ method, platform }: { method: string | null; platform?: string | null }) {
+  const m = method ? INTEGRATION_METHOD[method] : null;
+  return <Badge tone={m?.tone ?? "neutral"} title={[m?.hint, platform ? `Platform: ${platform}` : null].filter(Boolean).join(" ")}>{m?.label ?? "Not set"}</Badge>;
+}

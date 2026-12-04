@@ -4,6 +4,7 @@ import type { NormalizedJob } from "./types";
 import { normalizeText } from "./text";
 import { remoteEligibility } from "./classify";
 import { countryName } from "@/lib/countries";
+import { detectLanguage, LANGUAGE_LABEL } from "./language";
 
 const STOP = new Set(["and", "of", "the", "a", "an", "for", "in", "to", "&"]);
 /** Crude stem so "consultant/consulting", "manager/management", "analyst/analysis" match. */
@@ -78,6 +79,10 @@ export function buildJobFilter(c: SearchCriteria, opts: { homeCountry: string } 
     }
     if (c.employmentTypes.length && job.employmentType && !c.employmentTypes.some((t) => sameType(t, job.employmentType!))) {
       return { keep: false, reason: `employment type ${job.employmentType}` };
+    }
+    if (c.listingLanguages?.length) {
+      const lang = detectLanguage(`${job.title}\n${job.description ?? ""}`);
+      if (lang && !c.listingLanguages.includes(lang)) return { keep: false, reason: `listing in ${LANGUAGE_LABEL[lang] ?? lang}` };
     }
     if (cutoff && job.postedAt && new Date(job.postedAt).getTime() < cutoff) return { keep: false, reason: "older than posting window" };
     if (cities.length && job.city && !job.isRemote && !cities.some((x) => normalizeText(job.city!).includes(x))) {

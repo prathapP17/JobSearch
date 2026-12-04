@@ -36,6 +36,13 @@
       "when": 1796376845978,
       "tag": "0004_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796379272913,
+      "tag": "0005_faithful_puma",
+      "breakpoints": true
     }
   ]
 }

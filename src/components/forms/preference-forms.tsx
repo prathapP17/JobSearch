@@ -11,6 +11,8 @@ import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Notice, Select
 import { ChipGroup, CountryPicker, TagInput } from "./pickers";
 import type { SaveResult } from "./profile-editor";
 import { cn } from "@/lib/cn";
+import { RECOMMENDED_SUMMARY, withRecommendedSearch } from "@/modules/candidate/defaults";
+import { LANGUAGE_LABEL } from "@/modules/job-discovery/language";
 
 function SaveBar({ dirty, pending, status, onSave, label }: { dirty: boolean; pending: boolean; status: { ok: boolean; text: string } | null; onSave: () => void; label: string }) {
   return (
@@ -164,6 +166,15 @@ export function SearchProfileForm({ id, initialName, initial, onSave }: {
     <Card>
       <CardHeader title="Search criteria" description="Select as many categories, titles and countries as you like." />
       <CardBody className="space-y-8">
+        <div className="rounded-md border border-border bg-surface-2/40 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">Recommended defaults for your profile</p>
+            <Button type="button" size="sm" onClick={() => update((v) => withRecommendedSearch(v))}>Apply recommended defaults</Button>
+          </div>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-muted">{RECOMMENDED_SUMMARY.map((x) => <li key={x}>{x}</li>)}</ul>
+          <p className="mt-1.5 text-xs text-muted">Applying fills the form only; your titles, keywords, excluded and preferred countries, cities and sources are kept. Nothing changes until you save.</p>
+        </div>
+
         <Field label="Profile name" htmlFor="sp-name"><Input id="sp-name" value={name} onChange={(e) => { setName(e.target.value); update((v) => v); }} className="max-w-md" /></Field>
 
         <Block title="Job categories and titles" hint={`Select categories; expand one to narrow it to specific titles (none selected = all titles). ${totalTitles} titles currently in scope.`}>
@@ -237,6 +248,9 @@ export function SearchProfileForm({ id, initialName, initial, onSave }: {
 
         <div className="grid gap-8 md:grid-cols-2">
           <Block title="Industries" hint="None selected = all industries."><ChipGroup options={INDUSTRIES} value={c.industries} onChange={(x) => set("industries", x)} label="Industries" /></Block>
+          <Block title="Listing language" hint="Keeps listings in these languages. Listings whose language is unclear are always kept. None selected = any language.">
+            <ChipGroup options={Object.entries(LANGUAGE_LABEL).map(([id, label]) => ({ id, label }))} value={c.listingLanguages ?? []} onChange={(x) => set("listingLanguages", x)} label="Listing languages" />
+          </Block>
           <Block title="Posting date">
             <Select className="max-w-xs" value={c.postedWithinDays ?? ""} onChange={(e) => set("postedWithinDays", e.target.value ? Number(e.target.value) : null)}>
               <option value="">Any time</option>

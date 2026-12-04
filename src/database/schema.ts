@@ -212,6 +212,16 @@ export const company = sqliteTable(
     notes: text("notes"),
     /** Where each field came from: { field: sourceUrl }. */
     provenance: text("provenance", { mode: "json" }).$type<Record<string, string>>(),
+    /** The employer's own job-search page (may differ from the careers landing page). */
+    jobSearchUrl: text("job_search_url"),
+    /** Recruitment platform seen on the employer's careers site, e.g. "SmartRecruiters", "Workday", "Own careers site". */
+    recruitmentPlatform: text("recruitment_platform"),
+    /** How vacancies reach this app: ats_api (searched automatically) | careers_page (open it yourself, then Import a job) | manual. */
+    integrationMethod: text("integration_method"),
+    /** Your priority: 2 top, 1 high, 0 normal. Boards of higher-priority employers are searched first. */
+    priority: integer("priority").notNull().default(0),
+    /** Off = excluded from searches, the employer watchlist and hidden opportunities. */
+    isEnabled: integer("is_enabled", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

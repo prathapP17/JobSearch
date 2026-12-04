@@ -36,6 +36,8 @@ export interface EducationEntry extends Provenanced {
   status: string; // completed | in_progress | unknown
 }
 
+export type EmploymentType = "full_time" | "freelance" | "part_time" | "internship" | "volunteer" | "other";
+
 export interface ExperienceEntry extends Provenanced {
   title: string;
   company: string;
@@ -45,6 +47,8 @@ export interface ExperienceEntry extends Provenanced {
   isCurrent: boolean;
   responsibilities: string[];
   achievements: string[];
+  /** Set by you; when absent the type is inferred from the title (and labelled as inferred). */
+  employmentType?: EmploymentType | null;
 }
 
 export type SkillCategory = "technical" | "business" | "software" | "other";
@@ -139,6 +143,8 @@ export interface SearchCriteria {
   industries: string[];
   sourceKeys: string[];
   postedWithinDays: number | null;
+  /** Listing languages to keep (ISO 639-1, e.g. "en"). Empty = any. Listings whose language is unclear are always kept. */
+  listingLanguages?: string[];
 }
 
 /* ---------------- sources & search ---------------- */
@@ -250,6 +256,9 @@ export interface MatchBreakdown {
   components: MatchComponent[];
   matchingSkills: string[];
   missingSkills: string[];
+  /** Related skills you have that partly transfer (e.g. Power BI → Tableau). Never counted as having the skill. */
+  transferableSkills?: { wanted: string; from: string }[];
+  roleFamily?: string;
   optionalSkillsMatched?: string[];
   optionalSkillsMissing?: string[];
   strengths: string[];

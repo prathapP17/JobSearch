@@ -142,7 +142,7 @@ describe("interview preparation", () => {
     expect(s.action).toBe("Managed client relationships for 12 accounts");
     expect(s.result).toBe("Increased qualified leads by 20%");
     expect(s.situation).toMatch(/^\[At Client Relations Executive at Acme/);
-    const titleOnly = starFor("strategy", ["strate"], [role({ responsibilities: ["Content & Growth Strategist"] })]);
+    const titleOnly = starFor("strategy", ["strate"], [role({ responsibilities: ["Content Strategist"] })]);
     expect(titleOnly.action).toMatch(/^\[/); // a title is never used as an example
     const none = starFor("x", ["nothing-matches"], exp);
     expect(none.action).toMatch(/^\[/);

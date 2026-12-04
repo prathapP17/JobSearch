@@ -13,6 +13,11 @@ import { normalizeText } from "@/modules/job-discovery/text";
 import type { CandidateFacts } from "./candidate";
 import { canonicalSkill } from "./candidate";
 import type { JobRequirements, SeniorityLevel } from "./requirements";
+import { ROLE_FAMILY_LABEL, targetFamilies, UNRELATED_FAMILIES } from "./role-family";
+import { transferableFrom, TRANSFER_CREDIT } from "./skill-families";
+
+/** Bump when scoring rules change: stored matches are then recalculated once, automatically. */
+export const SCORING_VERSION = "2026-12-04.2";
 
 export interface ScoreInput {
   job: {
@@ -114,29 +119,49 @@ export function scoreJob(input: ScoreInput): ScoreResult {
     comps.push({ key, label, weight: weights[key] ?? 0, score: Math.round(Math.max(0, Math.min(100, score))), assessed, notes });
 
   /* 1. Skills */
-  const hasSkill = (name: string) => (name === "MBA" ? cand.hasMba : cand.skills.has(canonicalSkill(name)));
+  const hasKey = (key: string) => (key === "mba" ? cand.hasMba : cand.skills.has(key));
+  const hasSkill = (name: string) => hasKey(canonicalSkill(name));
+  // Alternatives ("HubSpot or Salesforce"): having any one satisfies the others in the group.
+  const satisfiedByAlternative = (name: string) => req.alternatives.some((g) => g.includes(name) && g.some(hasSkill));
   const matching = req.requiredSkills.filter(hasSkill);
-  const missing = req.requiredSkills.filter((s) => !hasSkill(s));
+  const missingRaw = req.requiredSkills.filter((s) => !hasSkill(s) && !satisfiedByAlternative(s));
   const optMatched = req.optionalSkills.filter(hasSkill);
-  const optMissing = req.optionalSkills.filter((s) => !hasSkill(s));
+  const optMissing = req.optionalSkills.filter((s) => !hasSkill(s) && !satisfiedByAlternative(s));
+  // Transferable: a related skill you have earns partial credit (shown separately, never as a skill you have).
+  const transferable = [...missingRaw, ...optMissing]
+    .map((s) => ({ wanted: s, from: transferableFrom(canonicalSkill(s), hasKey) }))
+    .filter((t): t is { wanted: string; from: string } => !!t.from)
+    .map((t) => ({ wanted: t.wanted, from: cand.skills.get(t.from) ?? t.from }));
+  const missing = missingRaw;
   {
     // Generic soft skills say little about fit, so they count half.
     const SOFT = new Set(["Communication", "Stakeholder management", "Problem solving", "Leadership", "Presentation skills", "Research", "Team management", "Data analysis"]);
     const w = (x: string) => (SOFT.has(x) ? 0.5 : 1);
-    const total = req.requiredSkills.reduce((a, x) => a + w(x), 0) + req.optionalSkills.reduce((a, x) => a + 0.4 * w(x), 0);
+    // Count each alternatives group once.
+    const groupOf = (x: string) => req.alternatives.find((g) => g.includes(x));
+    const dedupe = (list: string[]) => list.filter((x, i) => { const g = groupOf(x); return !g || list.findIndex((y) => groupOf(y) === g) === i; });
+    const reqUnits = dedupe(req.requiredSkills);
+    const optUnits = dedupe(req.optionalSkills);
+    const total = reqUnits.reduce((a, x) => a + w(x), 0) + optUnits.reduce((a, x) => a + 0.4 * w(x), 0);
     if (total === 0) add("skills", "Skills compatibility", false, 0, ["The listing names no recognisable skills to compare."]);
     else {
-      const got = matching.reduce((a, x) => a + w(x), 0) + optMatched.reduce((a, x) => a + 0.4 * w(x), 0);
-      const notes = [`${matching.length} of ${req.requiredSkills.length} required skills found in your profile${req.optionalSkills.length ? `; ${optMatched.length} of ${req.optionalSkills.length} preferred` : ""}.`];
+      const unitHas = (x: string) => hasSkill(x) || satisfiedByAlternative(x);
+      const transferOf = (x: string) => transferable.find((t) => t.wanted === x || groupOf(x)?.includes(t.wanted));
+      const credit = (x: string) => (unitHas(x) ? 1 : transferOf(x) ? TRANSFER_CREDIT : 0);
+      const got = reqUnits.reduce((a, x) => a + w(x) * credit(x), 0) + optUnits.reduce((a, x) => a + 0.4 * w(x) * credit(x), 0);
+      const metReq = reqUnits.filter(unitHas).length;
+      const notes = [`${metReq} of ${reqUnits.length} required skills found in your profile${optUnits.length ? `; ${optUnits.filter(unitHas).length} of ${optUnits.length} preferred` : ""}.`];
+      if (transferable.length) notes.push(`Partly transferable: ${transferable.map((t) => `${t.from} → ${t.wanted}`).join(", ")}.`);
       const unverified = [...matching, ...optMatched].filter((s) => cand.unverifiedSkills.has(canonicalSkill(s)));
       if (unverified.length) notes.push(`Not yet evidenced by your resume: ${unverified.join(", ")}.`);
       // Few named skills say little about fit: pull the score towards neutral until at least 3 are named.
-      const named = req.requiredSkills.length + req.optionalSkills.length;
+      const named = reqUnits.length + optUnits.length;
       const raw = (100 * got) / total;
       const reliability = Math.min(1, named / 3);
       if (reliability < 1) notes.push(`Only ${named} skill${named === 1 ? "" : "s"} named in the listing, so this counts for less.`);
       add("skills", "Skills compatibility", true, 50 + (raw - 50) * reliability, notes);
       if (matching.length) strengths.push(`Has ${matching.length} of the required skills: ${matching.slice(0, 6).join(", ")}`);
+      if (transferable.length) strengths.push(`Transferable experience: ${transferable.slice(0, 3).map((t) => `${t.from} (towards ${t.wanted})`).join(", ")}`);
       if (missing.length) gaps.push(`Missing required skills: ${missing.slice(0, 8).join(", ")}`);
       if (unverified.length) concerns.push(`Some matching skills (${unverified.slice(0, 4).join(", ")}) are stated but not evidenced by your resume yet.`);
     }
@@ -146,13 +171,24 @@ export function scoreJob(input: ScoreInput): ScoreResult {
   {
     const e = req.education;
     const order = ["secondary", "bachelor", "master", "phd"] as const;
-    if (!e.level && !e.mbaPreferred) add("education", "Education and qualifications", false, 0, ["No education requirement stated."]);
+    const businessFamily = !UNRELATED_FAMILIES.includes(req.roleFamily) && req.roleFamily !== "other" && req.roleFamily !== "engineering_technical";
+    const engineering = cand.educationFields.includes("engineering");
+    // Relevance is inferred from the role family only when the listing says enough to classify it.
+    const substantive = (job.description ?? "").length >= 150;
+    if (!e.level && !e.mbaPreferred) {
+      if (substantive && req.technical && engineering && businessFamily) {
+        add("education", "Education and qualifications", true, 85, ["No stated requirement; your engineering degree is relevant to this technical, business-facing role."]);
+        strengths.push("Your engineering degree is relevant to this technical role");
+      } else if (substantive && cand.hasMba && businessFamily) {
+        add("education", "Education and qualifications", true, 80, [`No stated requirement; your MBA is relevant to ${ROLE_FAMILY_LABEL[req.roleFamily].toLowerCase()} roles.`]);
+      } else add("education", "Education and qualifications", false, 0, ["No education requirement stated."]);
+    }
     else if (!cand.educationLevel) add("education", "Education and qualifications", false, 0, ["No education in your profile to compare."]);
     else {
       const need = e.level ? order.indexOf(e.level) : 1;
       const have = order.indexOf(cand.educationLevel);
       let score = have >= need ? 85 : have === need - 1 ? 40 : 15;
-      const fieldMatch = e.fields.some((f) => cand.educationFields.includes(f));
+      const fieldMatch = e.fields.some((f) => cand.educationFields.includes(f)) || (req.technical && engineering && e.fields.includes("engineering"));
       if (have >= need && (fieldMatch || (e.mbaPreferred && cand.hasMba))) score = 100;
       const notes = [e.evidence ? `Listing: “${e.evidence}”` : "Listing mentions an MBA."];
       if (e.mbaPreferred && cand.hasMba) strengths.push("Your MBA matches the listing's preference for an MBA");
@@ -185,10 +221,20 @@ export function scoreJob(input: ScoreInput): ScoreResult {
     const stem = (t: string) => (t.length > 6 ? t.slice(0, 6) : t);
     const titleToks = new Set(titleNorm.split(" ").map(stem));
     const phrase = phrases.find((p) => normalizeText(p).split(" ").filter((t) => t.length > 2 && !["and", "the"].includes(t)).every((t) => titleToks.has(stem(t))));
-    const titleScore = phrase ? 100 : DIRECTION_TERMS.test(job.title) ? 65 : 20;
+    const fam = req.roleFamily;
+    const targets = targetFamilies(criteria.categories);
+    const titleScore = UNRELATED_FAMILIES.includes(fam) ? 5
+      : phrase ? 100
+        : targets.has(fam) ? 85
+          : fam !== "other" ? 55
+            : DIRECTION_TERMS.test(job.title) ? 50 : 20;
     const jobTerms = DOMAIN_TERMS.filter((t) => has(description, t));
     const candText = cand.experienceText;
-    const notes = [phrase ? `Title matches your target role “${phrase}”.` : DIRECTION_TERMS.test(job.title) ? "Title is in your broader career direction." : "Title is outside your selected roles."];
+    const notes = [
+      `Role family: ${ROLE_FAMILY_LABEL[fam]}.`,
+      UNRELATED_FAMILIES.includes(fam) ? "This is a different profession from your career direction."
+        : phrase ? `Title matches your target role “${phrase}”.` : targets.has(fam) ? "In one of your target role families." : fam !== "other" ? "A related business role outside your selected categories." : "Title is outside your selected roles.",
+    ];
     let score = titleScore;
     if (candText.trim().length >= 40 && jobTerms.length >= 3) {
       const shared = jobTerms.filter((t) => has(candText, t));
@@ -282,7 +328,7 @@ export function scoreJob(input: ScoreInput): ScoreResult {
   const coverage = Math.min(1, assessedWeight / 75);
   const score = assessedW ? Math.round(50 + (raw - 50) * coverage) : 0;
   if (assessedW && coverage < 1) concerns.push(`Only ${assessedWeight}% of the scoring could be assessed, so the score is moderated towards neutral (unmoderated: ${Math.round(raw)}).`);
-  const dataConfidence: ScoreResult["dataConfidence"] = assessedWeight >= 75 && description.length >= 600 ? "high" : assessedWeight >= 50 && description.length >= 200 ? "medium" : "low";
+  const dataConfidence: ScoreResult["dataConfidence"] = assessedWeight >= 75 && description.length >= 300 ? "high" : assessedWeight >= 50 && description.length >= 150 ? "medium" : "low";
   let classification = classify(score);
   if (dataConfidence === "low" && (classification === "Excellent Match" || classification === "Strong Match")) {
     classification = "Potential Match";
@@ -293,6 +339,14 @@ export function scoreJob(input: ScoreInput): ScoreResult {
   }
 
   if (cand.usedResumeFallback) concerns.push("Experience and skills were read from your primary resume because your profile has no work history yet. Review it in Resume Library and save it to your profile.");
+  if (UNRELATED_FAMILIES.includes(req.roleFamily) && classification !== "Poor Match") {
+    classification = "Poor Match";
+    concerns.push(`This is a ${ROLE_FAMILY_LABEL[req.roleFamily].toLowerCase()} role — a different profession from your direction.`);
+  }
+  if (req.postMba && (cand.years ?? 0) < (req.minYears ?? 3) && ["Excellent Match", "Strong Match", "Potential Match"].includes(classification)) {
+    classification = "Stretch Opportunity";
+    concerns.push(`Post-MBA roles like this expect about ${req.minYears ?? 3}+ years of work experience before the MBA.`);
+  }
   // Large seniority or experience gaps make a role a stretch whatever the other factors say.
   {
     const jl = req.seniority.level;
@@ -304,6 +358,10 @@ export function scoreJob(input: ScoreInput): ScoreResult {
       concerns.push(levelGap >= 2
         ? `The role appears ${LEVEL_LABEL[jl!]} — ${levelGap} levels above your experience — so it is classed as a stretch.`
         : `The role asks for ${req.minYears}+ years, about ${Math.round(yearsGap)} more than you have, so it is classed as a stretch.`);
+    } else if (yearsGap > 0 && classification === "Excellent Match") {
+      // Short of the stated years, however good the rest: never Excellent.
+      classification = "Strong Match";
+      concerns.push(`The role asks for ${req.minYears}+ years and you have ${cand.years}, so the class is capped at Strong Match.`);
     }
   }
   if (job.postedAt && Date.now() - new Date(job.postedAt).getTime() > 60 * 86_400_000) concerns.push("Posted more than 60 days ago — check it is still open.");
@@ -349,6 +407,8 @@ export function scoreJob(input: ScoreInput): ScoreResult {
       components: comps,
       matchingSkills: matching,
       missingSkills: missing,
+      transferableSkills: transferable,
+      roleFamily: ROLE_FAMILY_LABEL[req.roleFamily],
       optionalSkillsMatched: optMatched,
       optionalSkillsMissing: optMissing,
       strengths: [...new Set(strengths)],

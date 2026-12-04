@@ -26,7 +26,8 @@ function signalsFor(ids?: string[]) {
       isShortlisted: c.isShortlisted, isOutreachTarget: c.isOutreachTarget,
       activeJobs: js.length, goodJobs: js.filter((j) => j.cls && GOOD.includes(j.cls)).length,
       boardOpenPostings: boards.filter((b) => b.companyId === c.id && b.status === "ok").reduce((a, b) => a + (b.n ?? 0), 0),
-      careersUrl: c.careersUrl,
+      careersUrl: c.jobSearchUrl ?? c.careersUrl,
+      priority: c.priority,
       contactChannels: contacts.filter((x) => x.companyId === c.id).map((x) => ({ kind: x.kind, value: x.email ?? x.form ?? x.phone ?? x.linkedin ?? "", status: x.status })),
     };
     return { company: c, signals };
@@ -35,7 +36,7 @@ function signalsFor(ids?: string[]) {
 
 export type CompanyListItem = ReturnType<typeof listCompanies>[number];
 
-export function listCompanies(f: { q?: string; type?: string; opportunity?: string; shortlisted?: boolean } = {}) {
+export function listCompanies(f: { q?: string; type?: string; opportunity?: string; shortlisted?: boolean; method?: string; enabled?: "1" | "0"; includeDisabled?: boolean } = {}) {
   const criteria = getActiveSearchProfile().criteria;
   const homeCountries = getJobPreference().data.workAuthorisation.currentCountries;
   return signalsFor()
@@ -43,7 +44,10 @@ export function listCompanies(f: { q?: string; type?: string; opportunity?: stri
     .filter((c) => !f.q || c.name.toLowerCase().includes(f.q.toLowerCase()))
     .filter((c) => !f.type || c.companyType === f.type)
     .filter((c) => !f.shortlisted || c.isShortlisted)
-    .filter((c) => !f.opportunity || c.opportunity.type === f.opportunity);
+    .filter((c) => !f.opportunity || c.opportunity.type === f.opportunity)
+    .filter((c) => !f.method || c.integrationMethod === f.method || (f.method === "none" && !c.integrationMethod))
+    .filter((c) => (f.enabled ? c.isEnabled === (f.enabled === "1") : f.includeDisabled || c.isEnabled))
+    .sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
 }
 
 export function getCompanyDetail(id: string): (CompanyListItem & { opportunity: CompanyOpportunity }) | null {
@@ -66,8 +70,13 @@ export function companyBoards(companyId: string) {
   return getDb().select().from(companyCareerPage).where(eq(companyCareerPage.companyId, companyId)).all();
 }
 
-export function setCompanyFlag(id: string, flag: "isShortlisted" | "isOutreachTarget", value: boolean) {
+export function setCompanyFlag(id: string, flag: "isShortlisted" | "isOutreachTarget" | "isEnabled", value: boolean) {
   getDb().update(company).set({ [flag]: value }).where(eq(company.id, id)).run();
+}
+
+export function setCompanyPriority(id: string, priority: number) {
+  if (![0, 1, 2].includes(priority)) throw new Error("Priority must be 0, 1 or 2.");
+  getDb().update(company).set({ priority }).where(eq(company.id, id)).run();
 }
 
 function cleanUrl(v: string | undefined | null): string | null {
@@ -93,13 +102,13 @@ export function addCompany(input: { name: string; website?: string; industry?: s
   return { id: row.id, existed: false };
 }
 
-export function updateCompanyBasics(id: string, input: { website?: string; careersUrl?: string; linkedinUrl?: string; notes?: string }) {
+export function updateCompanyBasics(id: string, input: { website?: string; careersUrl?: string; jobSearchUrl?: string; linkedinUrl?: string; notes?: string }) {
   const db = getDb();
   const c = db.select().from(company).where(eq(company.id, id)).get();
   if (!c) throw new Error("Company not found");
   const prov = { ...(c.provenance ?? {}) };
   const patch: Partial<typeof company.$inferInsert> = { notes: input.notes?.slice(0, 4000) ?? c.notes };
-  for (const key of ["website", "careersUrl", "linkedinUrl"] as const) {
+  for (const key of ["website", "careersUrl", "jobSearchUrl", "linkedinUrl"] as const) {
     if (input[key] === undefined) continue;
     const v = cleanUrl(input[key]);
     if (v !== c[key]) { patch[key] = v; prov[key] = v ? "Entered by you" : ""; }

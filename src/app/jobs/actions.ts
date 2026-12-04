@@ -5,7 +5,7 @@ import { cancelSearch, startSearch } from "@/modules/job-discovery/search-runner
 import { getActiveSearchProfile, saveSearchProfile } from "@/modules/preferences/service";
 import { setShortlisted } from "@/modules/job-discovery/jobs-query";
 import { importFromPaste, importFromUrl, type ImportOutcome, type PastedJob } from "@/modules/job-discovery/manual-import";
-import { rescoreJobs, reverifyJob } from "@/modules/job-intelligence/service";
+import { explainMatch, rescoreJobs, reverifyJob } from "@/modules/job-intelligence/service";
 import { logError } from "@/lib/log";
 
 const isId = (v: string) => /^[0-9a-f-]{36}$/.test(v);
@@ -88,5 +88,15 @@ export async function reverifyJobAction(_p: { status?: string; detail?: string; 
   } catch (e) {
     logError("job.reverify", e, { job: id });
     return { error: (e as Error).message };
+  }
+}
+
+export async function explainMatchAction(jobId: string) {
+  if (!isId(jobId)) return null;
+  try {
+    return await explainMatch(jobId);
+  } catch (e) {
+    logError("explainMatch", e);
+    return null;
   }
 }

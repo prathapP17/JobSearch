@@ -15,7 +15,7 @@ import { Card, EmptyState, Input, PageHeader, Select, buttonClass } from "@/comp
 import { SearchPanel, type PanelSource } from "@/components/jobs/search-panel";
 import { JobCard } from "@/components/jobs/job-card";
 import { cancelSearchAction, rescoreAllAction, startSearchAction } from "./actions";
-import { currentCandidateFacts } from "@/modules/job-intelligence/service";
+import { currentCandidateFacts, ensureScoresCurrent } from "@/modules/job-intelligence/service";
 import { Notice } from "@/components/shared/ui";
 
 export const metadata = { title: "Find Jobs" };
@@ -24,6 +24,7 @@ const DEFAULT_LINK_SOURCES = ["linkedin", "indeed", "naukri", "iimjobs", "google
 
 export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   await connection();
+  ensureScoresCurrent();
   const sp = await searchParams;
   const f = parseJobFilters(sp);
   const profile = getActiveSearchProfile();

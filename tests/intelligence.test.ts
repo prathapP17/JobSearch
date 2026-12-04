@@ -182,6 +182,47 @@ We offer structured training, mentorship and career progression.
     expect(r.breakdown.nextStep).toMatch(/tailor/i);
   });
 
+  it("never rates a role Excellent when you are short of its stated years", () => {
+    const longer = description.replaceAll("1+ years", "5 years");
+    const r = scoreJob(input({ cand: { ...cand, years: 4 }, req: extractRequirements({ title: "Business Analyst", description: longer }) }));
+    expect(r.classification).not.toBe("Excellent Match");
+    expect(r.breakdown.concerns.join(" ")).toMatch(/capped at Strong Match|stretch/);
+  });
+
+  it("classifies the role family and credits transferable skills only from skills you have", () => {
+    const req = extractRequirements({ title: "Business Analyst", description: description + "\nRequirements\n• Tableau\n" });
+    const r = scoreJob(input({ req }));
+    expect(r.breakdown.roleFamily).toBe("Business analysis");
+    expect(r.breakdown.transferableSkills).toEqual(expect.arrayContaining([{ wanted: "Tableau", from: "Power BI" }]));
+    const none = scoreJob(input({ req, cand: { ...cand, skills: new Map([["microsoft excel", "Microsoft Excel"]]) } }));
+    expect((none.breakdown.transferableSkills ?? []).some((t) => t.from === "Power BI")).toBe(false);
+  });
+
+  it("forces an unrelated profession to Poor Match whatever the other factors say", () => {
+    const d = "Requirements\n• Registered nurse licence\n• Patient care and stakeholder communication\n• Microsoft Excel for rota planning\nResponsibilities\n• Deliver patient care on the ward\n".repeat(3);
+    const r = scoreJob(input({ job: { ...input().job, title: "Registered Nurse", description: d }, req: extractRequirements({ title: "Registered Nurse", description: d }) }));
+    expect(r.classification).toBe("Poor Match");
+    expect(r.breakdown.concerns.join(" ")).toMatch(/different profession/);
+  });
+
+  it("caps post-MBA roles at Stretch when you lack the pre-MBA experience they expect", () => {
+    const d = "Requirements\n• MBA from a leading business school\n• At least 3 years of professional experience prior to your MBA\n• Stakeholder management and Microsoft Excel\nResponsibilities\n• Lead client workstreams in strategy engagements\n".repeat(3);
+    const req = extractRequirements({ title: "Post-MBA Associate", description: d });
+    expect(req.postMba).toBe(true);
+    const r = scoreJob(input({ job: { ...input().job, title: "Post-MBA Associate", description: d }, req, cand: { ...cand, years: 0 } }));
+    expect(["Stretch Opportunity", "Poor Match"]).toContain(r.classification);
+  });
+
+  it("reads entry-level wording as entry seniority and treats 'X or Y' as one requirement", () => {
+    const d = "Graduate programme for recent graduates.\nRequirements\n• Power BI or Tableau\n• Microsoft Excel\nResponsibilities\n• Support client analysis\n";
+    const req = extractRequirements({ title: "Graduate Analyst", description: d });
+    expect(req.entryLevel).toBe(true);
+    expect(req.seniority.level).toBe("entry");
+    expect(req.alternatives.some((g) => g.includes("Power BI") && g.includes("Tableau"))).toBe(true);
+    const r = scoreJob(input({ job: { ...input().job, title: "Graduate Analyst", description: d }, req }));
+    expect(r.breakdown.missingSkills).not.toContain("Tableau"); // Power BI satisfies the group
+  });
+
   it("keeps eligibility out of the professional score", () => {
     const a = scoreJob(input());
     const b = scoreJob(input({ eligibility: "not_eligible" }));

@@ -12,7 +12,7 @@ export interface PageFindings {
   title: string | null;
   description: string | null;
   org: { name?: string; sameAs: string[]; emails: string[]; phones: string[]; employees?: number; foundingYear?: number; address?: string } | null;
-  links: { careers: string[]; contact: string[]; about: string[]; linkedin: string | null };
+  links: { careers: string[]; earlyCareers: string[]; contact: string[]; about: string[]; linkedin: string | null };
   emails: FoundEmail[];
   phones: FoundPhone[];
   hasContactForm: boolean;
@@ -99,6 +99,7 @@ const ATS_HOSTS = /(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|w
 
 function findLinks(html: string, pageUrl: string, companyDomain: string) {
   const careers = new Set<string>();
+  const early = new Set<string>();
   const contact = new Set<string>();
   const about = new Set<string>();
   let linkedin: string | null = null;
@@ -109,11 +110,13 @@ function findLinks(html: string, pageUrl: string, companyDomain: string) {
     const host = new URL(href).hostname;
     const own = registrableDomain(host) === companyDomain;
     if (/linkedin\.com\/company\//i.test(href)) { linkedin ??= href.split("?")[0]; continue; }
+    // Graduate, student, campus and MBA pages on the employer's own site (or its job system).
+    if ((own || ATS_HOSTS.test(host)) && (/\b(graduates?|early careers?|students?|campus|universit(y|ies)|mba|internships?|entry[- ]level)\b/.test(text) || /\/(graduates?|early-careers?|students?|campus|university|mba|internships?|entry-level)(\/|$|-)/i.test(new URL(href).pathname))) { early.add(href); continue; }
     if (ATS_HOSTS.test(host) || (own && (/\b(careers?|jobs|join us|work with us|vacancies|join our team|opportunities)\b/.test(text) || /\/(careers?|jobs|join-us|work-with-us|vacancies)(\/|$)/i.test(new URL(href).pathname)))) careers.add(href);
     else if (own && (/\bcontact( us)?\b/.test(text) || /\/contact(-us)?(\/|$)/i.test(new URL(href).pathname))) contact.add(href);
     else if (own && (/^about( us)?$/.test(text) || /\/about(-us)?\/?$/i.test(new URL(href).pathname))) about.add(href);
   }
-  return { careers: [...careers].slice(0, 5), contact: [...contact].slice(0, 3), about: [...about].slice(0, 2), linkedin };
+  return { careers: [...careers].slice(0, 5), earlyCareers: [...early].slice(0, 4), contact: [...contact].slice(0, 3), about: [...about].slice(0, 2), linkedin };
 }
 
 function organizationLd(html: string): PageFindings["org"] {
@@ -153,7 +156,7 @@ function organizationLd(html: string): PageFindings["org"] {
   return null;
 }
 
-const PROGRAMMES = /\b(graduate (programme|program|scheme)|internships?|summer intern(ship)?s?|campus recruit\w*|early careers?|trainee (programme|program)|management trainee|leadership development (programme|program)|apprenticeships?)\b/gi;
+const PROGRAMMES = /\b(graduate (programme|program|scheme)|(post-)?mba (programme|program|recruit\w*|associates?|internships?|hires?)|internships?|summer intern(ship)?s?|campus recruit\w*|early careers?|trainee (programme|program)|management trainee|leadership development (programme|program)|apprenticeships?)\b/gi;
 
 export function parsePage(html: string, pageUrl: string, companyDomain: string, opts: { allowPersons?: boolean } = {}): PageFindings {
   const meta = (name: string) => html.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']*)["']`, "i"))?.[1]
